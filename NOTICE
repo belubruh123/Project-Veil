@@ -1,0 +1,26 @@
+veil
+Copyright 2026 The veil authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes or adapts code from the following projects:
+
+- Arti (https://gitlab.torproject.org/tpo/core/arti)
+  Copyright 2019-2025, The Tor Project, Inc.
+  Licensed under the MIT License or the Apache License 2.0; used here under the MIT License
+  (third_party/arti-LICENSE-MIT).
+  wasm/veil-tor/src/hs.rs is ported from tor-hsclient; wasm/veil-tor/src/dir.rs uses
+  tor-netdir and copies the directory authority identities from tor-dircommon.
+
+- webtor-rs (https://github.com/privacy-ethereum/webtor-rs)
+  Licensed under the MIT License.
+  Fetched at a pinned commit when the WASM client is built (scripts/build_wasm.sh);
+  wasm/patches/ contains modifications to it.
+
+- Exo 2 typeface by Natanael Gama, SIL Open Font License 1.1.
+  The logo in web/app.html is drawn from its outlines; no font file is included.
+
+Not included, downloaded separately by whoever runs it, each under its own license:
+Tor (BSD-3-Clause), llama.cpp (MIT), Qwen3-4B and Qwen3Guard-Gen-0.6B model weights
+(Apache 2.0), terser (BSD-2-Clause), Binaryen (Apache 2.0), Node.js (MIT), aiohttp and
+aiohttp-socks (Apache 2.0).

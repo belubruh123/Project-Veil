@@ -1,0 +1,99 @@
+# Veil's in-browser Tor client: webtor-rs (Snowflake transports + Arti tor-proto)
+# plus a v3 onion-service client ported from arti's tor-hsclient.
+# Build: scripts/build_wasm.sh  (pinned nightly, wasm32-unknown-unknown)
+[package]
+name = "veil-tor"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+webtor = { path = "../../build/src/webtor-rs/webtor" }
+tor-proto = { version = "0.37.0", default-features = false, features = ["hs-client", "send-control-msg"] }
+tor-cell = { version = "0.37.0", features = ["hs", "hs-pow-full"] }
+tor-netdoc = { version = "0.37.0", default-features = false, features = ["hs-client", "hs-pow-full"] }
+tor-netdir = { version = "0.37.0", features = ["hs-client"] }
+tor-hscrypto = { version = "0.37.0", features = ["hs-pow-full"] }
+tor-linkspec = { version = "0.37.0", features = ["decode", "verbatim"] }
+tor-llcrypto = "0.37.0"
+tor-checkable = "0.37.0"
+tor-protover = "0.37.0"
+tor-bytes = "0.37.0"
+tor-memquota = "0.37.0"
+tor-rtcompat = { version = "0.37.0", default-features = false }
+futures = "0.3"
+rand = "0.9"
+flate2 = "1"
+base64 = "0.22"
+hex = "0.4"
+httparse = "1.10"
+thiserror = "1"
+tracing = "0.1"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+gloo-timers = { version = "0.3", features = ["futures"] }
+tracing-wasm = "0.2"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry"] }
+console_error_panic_hook = "0.1"
+getrandom02 = { package = "getrandom", version = "0.2", features = ["js"] }
+getrandom03 = { package = "getrandom", version = "0.3", features = ["wasm_js"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { version = "1", features = ["rt", "time", "macros"] }
+
+[workspace]
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+strip = "debuginfo"
+panic = "abort"
+
+# quicker edit/compile loop, still fast enough for the crypto
+[profile.fast]
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 16
+
+[patch.crates-io]
+tor-basic-utils = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-basic-utils" }
+tor-proto = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-proto" }
+tor-rtcompat = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-rtcompat" }
+tor-async-utils = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-async-utils" }
+tor-rtmock = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-rtmock" }
+tor-memquota = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-memquota" }
+tor-units = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-units" }
+tor-log-ratelim = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-log-ratelim" }
+safelog = { path = "../../build/src/webtor-rs/vendor/arti/crates/safelog" }
+slotmap-careful = { path = "../../build/src/webtor-rs/vendor/arti/crates/slotmap-careful" }
+caret = { path = "../../build/src/webtor-rs/vendor/arti/crates/caret" }
+oneshot-fused-workaround = { path = "../../build/src/webtor-rs/vendor/arti/crates/oneshot-fused-workaround" }
+tor-bytes = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-bytes" }
+tor-cell = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-cell" }
+tor-cert = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-cert" }
+tor-config = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-config" }
+tor-error = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-error" }
+tor-linkspec = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-linkspec" }
+tor-llcrypto = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-llcrypto" }
+tor-protover = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-protover" }
+tor-relay-crypto = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-relay-crypto" }
+tor-config-path = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-config-path" }
+tor-persist = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-persist" }
+tor-general-addr = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-general-addr" }
+tor-hscrypto = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-hscrypto" }
+tor-key-forge = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-key-forge" }
+tor-keymgr = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-keymgr" }
+tor-checkable = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-checkable" }
+tor-netdoc = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-netdoc" }
+fslock-guard = { path = "../../build/src/webtor-rs/vendor/arti/crates/fslock-guard" }
+fs-mistrust = { path = "../../build/src/webtor-rs/vendor/arti/crates/fs-mistrust" }
+tor-netdir = { path = "../../build/src/webtor-rs/vendor/arti/crates/tor-netdir" }

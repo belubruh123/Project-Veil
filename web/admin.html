@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<title>veil · moderation</title>
+<style>
+:root{--fg:#f2f2f2;--mut:#7a7a7a;--dim:#474747;--line:#171717;--card:#0b0b0b;--ok:#9be3b4;--warn:#f0c674;--bad:#ff8a80}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:#000;color:var(--fg);font:14.5px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+body{max-width:880px;margin:0 auto;padding:0 20px 60px}
+button,input,textarea,select{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer}
+header{position:sticky;top:0;z-index:3;background:rgba(0,0,0,.82);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.top{height:58px;display:flex;align-items:center;gap:14px}
+.logo{font-weight:600;letter-spacing:.3em;font-size:14px}
+.logo span{color:var(--mut);letter-spacing:.08em;font-weight:500;margin-left:8px}
+.tabs{display:flex;gap:4px;overflow-x:auto;padding-bottom:10px}
+.tab{padding:6px 13px;border-radius:999px;color:var(--mut);white-space:nowrap;transition:background .2s,color .2s}
+.tab:hover{color:var(--fg)}.tab.on{background:var(--fg);color:#000;font-weight:600}
+.tab b{font-weight:600;margin-left:5px;opacity:.7}
+.stats{margin-left:auto;display:flex;gap:16px;font-size:13px;color:var(--mut)}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;background:var(--bad)}.dot.on{background:var(--ok)}
+.ghost{color:var(--mut);padding:5px 11px;border-radius:999px;border:1px solid #222;font-size:13px;transition:all .2s}
+.ghost:hover{color:var(--fg);border-color:#444}
+.pill{background:var(--fg);color:#000;font-weight:600;padding:6px 15px;border-radius:999px;font-size:13px}
+.danger{color:var(--bad);border-color:#3a1d1b}.danger:hover{border-color:var(--bad);color:var(--bad)}
+.item{padding:18px 0;border-bottom:1px solid var(--line);animation:in .3s ease both}
+.meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12.5px;color:var(--mut);margin-bottom:6px}
+.chip{border:1px solid #262626;border-radius:999px;padding:1px 9px;font-size:12px;color:#bdbdbd}
+.chip.held{border-color:#4d3f1f;color:var(--warn)}.chip.flag{border-color:#3a1d1b;color:var(--bad)}
+.txt{white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px}
+.acts{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.empty{color:var(--dim);text-align:center;padding:60px 0}
+.login{max-width:340px;margin:22vh auto 0;text-align:center}
+.login h1{font-size:15px;letter-spacing:.3em;font-weight:600;margin-bottom:26px}
+input[type=password],input[type=number],textarea{width:100%;background:var(--card);border:1px solid #222;border-radius:12px;padding:10px 13px;outline:0}
+input:focus,textarea:focus{border-color:#444}
+.login input{margin-bottom:12px;text-align:center}
+.err{color:var(--bad);font-size:13px;min-height:20px;margin-top:10px}
+form.set{display:grid;grid-template-columns:1fr 1fr;gap:16px 22px;padding:22px 0}
+form.set label{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);display:block}
+form.set label input,form.set label textarea{margin-top:6px;text-transform:none;letter-spacing:0;font-size:14px;color:var(--fg)}
+form.set .full{grid-column:1/-1}
+form.set textarea{min-height:110px}
+.chk{display:flex!important;align-items:center;gap:10px}
+.week{display:flex;flex-wrap:wrap;gap:6px;padding:16px 0 4px}
+.toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:var(--fg);color:#000;padding:8px 16px;border-radius:999px;font-size:13px;font-weight:600;animation:in .25s ease both}
+@keyframes in{from{opacity:0;transform:translateY(5px)}}
+@media(max-width:640px){.stats{display:none}form.set{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<section id="loginView" class="login" hidden>
+  <h1>VEIL</h1>
+  <form id="loginForm"><input id="pw" type="password" placeholder="Moderator password" autocomplete="current-password"><button class="pill">Sign in</button></form>
+  <p id="loginErr" class="err"></p>
+</section>
+
+<section id="panel" hidden>
+  <header>
+    <div class="top">
+      <span class="logo">VEIL<span>moderation</span></span>
+      <div class="stats"><span><i id="gdot" class="dot"></i>guard</span><span id="powBits"></span><span id="liveN"></span></div>
+      <button class="ghost" id="logout">Sign out</button>
+    </div>
+    <nav class="tabs" id="tabs"></nav>
+  </header>
+  <div id="week" class="week"></div>
+  <main id="list"></main>
+</section>
+
+<script>
+"use strict";
+(() => {
+const $ = (id) => document.getElementById(id);
+let csrf = "", view = "queue", serverNow = 0, clockSkew = 0;
+const TABS = [["queue", "Queue"], ["reported", "Reported"], ["live", "Live"], ["removed", "Removed"], ["critical", "Critical"], ["settings", "Settings"], ["audit", "Log"]];
+
+async function api(path, body) {
+  const opts = { credentials: "same-origin", headers: { "x-csrf": csrf } };
+  if (body !== undefined) { opts.method = "POST"; opts.headers["content-type"] = "application/json"; opts.body = JSON.stringify(body); }
+  const r = await fetch(path, opts);
+  if (r.status === 401) { showLogin(); throw new Error("login"); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { toast(j.error || "Error " + r.status); throw new Error(j.error || r.status); }
+  return j;
+}
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+function toast(msg) { const t = el("div", "toast", msg); document.body.appendChild(t); setTimeout(() => t.remove(), 2200); }
+function nowS() { return Math.floor(Date.now() / 1000) + clockSkew; }
+function dur(s) {
+  s = Math.max(0, Math.round(s));
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  return d ? d + "d " + h + "h" : h ? h + "h " + m + "m" : m + "m";
+}
+function when(t) { return new Date(t * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }); }
+function btn(label, cls, fn) { const b = el("button", cls, label); b.onclick = fn; return b; }
+
+// ---------- auth ----------
+function showLogin() { $("panel").hidden = true; $("loginView").hidden = false; $("pw").focus(); }
+$("loginForm").onsubmit = async (e) => {
+  e.preventDefault();
+  $("loginErr").textContent = "";
+  const r = await fetch("/api/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: $("pw").value }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { $("loginErr").textContent = j.error || "Sign in failed"; return; }
+  csrf = j.csrf; $("pw").value = ""; start();
+};
+$("logout").onclick = async () => { await api("/api/logout", {}).catch(() => {}); csrf = ""; showLogin(); };
+
+// ---------- shell ----------
+function tabs(stats) {
+  const nav = $("tabs"); nav.textContent = "";
+  const counts = { queue: stats.held + stats.waiting, reported: stats.reported, live: stats.live, critical: stats.critical };
+  TABS.forEach(([k, label]) => {
+    const t = btn(label, "tab" + (k === view ? " on" : ""), () => { view = k; refresh(); });
+    if (counts[k]) t.appendChild(el("b", "", String(counts[k])));
+    nav.appendChild(t);
+  });
+}
+async function stats() {
+  const s = await api("/api/stats");
+  $("gdot").className = "dot" + (s.guard_online ? " on" : "");
+  $("powBits").textContent = "PoW " + s.pow_bits + " bits";
+  $("liveN").textContent = s.held + " held · " + s.waiting + " waiting";
+  const w = $("week"); w.textContent = "";
+  if (view === "queue") s.week.slice(0, 14).forEach((x) => w.appendChild(el("span", "chip", x.code + " " + x.n)));
+  tabs(s);
+}
+async function refresh() {
+  const list = $("list"); list.textContent = "";
+  await stats();
+  if (view === "settings") return settings();
+  if (view === "critical") return critical();
+  if (view === "audit") return audit();
+  const r = await api("/api/posts?view=" + view);
+  clockSkew = r.now - Math.floor(Date.now() / 1000);
+  if (!r.posts.length) { list.appendChild(el("p", "empty", view === "queue" ? "Queue is clear." : "Nothing here.")); return; }
+  r.posts.forEach((p) => list.appendChild(post(p)));
+}
+
+// ---------- posts ----------
+function post(p) {
+  const it = el("article", "item");
+  const meta = el("div", "meta");
+  meta.appendChild(el("span", "", "#" + p.id));
+  if (p.status === "held") {
+    // nobody has to act: a held post that isn't approved reads as rejected at its reveal time
+    const checking = (p.flags || []).includes("screening");
+    meta.appendChild(el("span", "chip held", checking ? "being checked" : p.publish_at > nowS()
+      ? "held · rejected at " + when(p.publish_at) + " unless approved" : "held · rejected " + when(p.publish_at) + " (approve to publish anyway)"));
+  }
+  else if (p.status === "removed") meta.appendChild(el("span", "chip flag", "removed " + when(p.removed_at) + (p.removed_reason ? " · " + p.removed_reason : "")));
+  else if (p.publish_at > nowS()) { const c = el("span", "chip", ""); c.dataset.live = p.publish_at; meta.appendChild(c); }
+  else meta.appendChild(el("span", "chip", "live since " + when(p.publish_at)));
+  meta.appendChild(el("span", "", "sent " + when(p.created_at)));
+  (Array.isArray(p.flags) ? p.flags : []).forEach((f) => meta.appendChild(el("span", "chip flag", f)));
+  if (p.guard) meta.appendChild(el("span", "chip", "guard · " + p.guard));
+  if (p.reports) meta.appendChild(el("span", "chip flag", p.reports + " report" + (p.reports > 1 ? "s" : "")));
+  const acts = el("div", "acts");
+  const done = (msg) => () => { toast(msg); it.remove(); stats(); };
+  if (p.status === "removed") {
+    acts.append(btn("Restore", "ghost", () => api("/api/posts/" + p.id + "/restore", {}).then(done("Restored"))),
+                btn("Delete forever", "ghost danger", () => confirm("Permanently delete post #" + p.id + "?") && api("/api/posts/" + p.id + "/purge", {}).then(done("Deleted"))));
+  } else {
+    acts.appendChild(btn("Remove", "ghost danger", () => {
+      const reason = prompt("Reason for removal (kept in the log):", "");
+      if (reason !== null) api("/api/posts/" + p.id + "/remove", { reason }).then(done("Removed"));
+    }));
+    if (p.status === "held" || p.publish_at > nowS()) acts.appendChild(btn(p.status === "held" ? "Approve & publish" : "Publish now", "ghost", () => api("/api/posts/" + p.id + "/approve", {}).then(done("Published"))));
+    if (p.reports) {
+      acts.append(btn("View reports", "ghost", async () => {
+        const r = await api("/api/posts/" + p.id + "/reports");
+        alert(r.reports.map((x) => when(x.at) + "  " + (x.reason || "(no reason)")).join("\n") || "No open reports");
+      }), btn("Dismiss reports", "ghost", () => api("/api/posts/" + p.id + "/dismiss", {}).then(done("Reports dismissed"))));
+    }
+  }
+  it.append(meta, el("div", "txt", p.text), acts);
+  return it;
+}
+function tick() {
+  document.querySelectorAll("[data-live]").forEach((c) => { c.textContent = "goes live in " + dur(+c.dataset.live - nowS()); });
+}
+setInterval(tick, 15000);
+new MutationObserver(tick).observe($("list"), { childList: true });
+
+// ---------- critical / audit ----------
+async function critical() {
+  const r = await api("/api/critical");
+  const list = $("list");
+  list.appendChild(el("p", "empty", "Blocked threats are kept here so you can act on them. They were never published."));
+  r.items.forEach((c) => {
+    const it = el("article", "item");
+    const meta = el("div", "meta"); meta.append(el("span", "chip flag", c.code), el("span", "", when(c.created_at)));
+    it.append(meta, el("div", "txt", c.text), (() => { const a = el("div", "acts"); a.appendChild(btn("Delete", "ghost danger", () => api("/api/critical/" + c.id + "/delete", {}).then(() => { it.remove(); stats(); }))); return a; })());
+    list.appendChild(it);
+  });
+}
+async function audit() {
+  const r = await api("/api/audit");
+  const list = $("list");
+  if (!r.items.length) list.appendChild(el("p", "empty", "No moderator actions yet."));
+  r.items.forEach((a) => { const it = el("div", "item"); it.appendChild(el("div", "meta", when(a.at) + "  ·  " + a.action + (a.post_id ? "  #" + a.post_id : "") + (a.detail ? "  ·  " + a.detail : ""))); list.appendChild(it); });
+}
+
+// ---------- settings ----------
+async function settings() {
+  const s = await api("/api/settings");
+  const f = el("form", "set");
+  const field = (key, label, type, full) => {
+    const l = el("label", full ? "full" : "", label);
+    let i;
+    if (type === "list") { i = el("textarea"); i.value = (s[key] || []).join("\n"); }
+    else if (type === "bool") { l.className = "chk"; i = el("input"); i.type = "checkbox"; i.checked = !!s[key]; l.prepend(i); f.appendChild(l); i.name = key; return; }
+    else { i = el("input"); i.type = "number"; i.value = s[key]; }
+    i.name = key; l.appendChild(i); f.appendChild(l);
+  };
+  field("delay_hours", "Review delay (hours)");
+  field("base_bits", "Proof-of-work difficulty (bits)");
+  field("max_queue", "Max posts waiting for review");
+  field("max_len", "Max post length");
+  field("removed_retention_days", "Erase removed posts after (days)");
+  field("critical_retention_days", "Erase critical log after (days)");
+  field("accepting_posts", "Accepting new posts", "bool");
+  field("guard_enabled", "Guard model enabled", "bool");
+  field("block_terms", "Extra blocked words / phrases (one per line)", "list", true);
+  field("hold_terms", "Words that send a post to manual review (one per line)", "list", true);
+  const save = el("div", "full"); save.appendChild(el("button", "pill", "Save settings")); f.appendChild(save);
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const out = {};
+    for (const i of f.querySelectorAll("[name]")) {
+      out[i.name] = i.type === "checkbox" ? i.checked : i.tagName === "TEXTAREA" ? i.value.split("\n").map((x) => x.trim()).filter(Boolean) : Number(i.value);
+    }
+    await api("/api/settings", out); toast("Saved"); stats();
+  };
+  $("list").appendChild(f);
+}
+
+async function start() {
+  $("loginView").hidden = true; $("panel").hidden = false;
+  await refresh();
+}
+(async () => {
+  try {
+    const r = await fetch("/api/session", { credentials: "same-origin" });
+    if (r.ok) { csrf = (await r.json()).csrf; start(); } else showLogin();
+  } catch (_) { showLogin(); }
+  setInterval(() => { if (!$("panel").hidden && view !== "settings") stats().catch(() => {}); }, 60000);
+})();
+})();
+</script>
+</body>
+</html>

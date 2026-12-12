@@ -1,0 +1,114 @@
+diff --git a/webtor/src/smux.rs b/webtor/src/smux.rs
+index 74e4825..fb8d872 100644
+--- a/webtor/src/smux.rs
++++ b/webtor/src/smux.rs
+@@ -26,6 +26,10 @@ const DEFAULT_STREAM_ID: u32 = 3;
+ /// Default window size (64KB)
+ const DEFAULT_WINDOW: u32 = 65535;
+ 
++/// veil: receive window we advertise (the Go snowflake client uses 1 MiB+;
++/// 64 KB capped downloads at one window per round trip)
++const RECV_WINDOW: u32 = 1 << 20;
++
+ /// SMUX commands
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ #[repr(u8)]
+@@ -204,7 +208,7 @@ impl SmuxState {
+             self_read: 0,
+             self_write: 0,
+             self_increment: 0,
+-            self_window: DEFAULT_WINDOW,
++            self_window: RECV_WINDOW,
+             peer_consumed: 0,
+             peer_window: DEFAULT_WINDOW,
+             syn_sent: false,
+@@ -230,6 +234,8 @@ pub struct SmuxStream<S> {
+     state: SmuxState,
+     read_buffer: Vec<u8>,
+     data_buffer: Vec<u8>,
++    /// veil: control frames (window updates) waiting to be written
++    pending_ctrl: Vec<u8>,
+ }
+ 
+ impl<S> SmuxStream<S> {
+@@ -243,6 +249,7 @@ impl<S> SmuxStream<S> {
+             state: SmuxState::new(stream_id),
+             read_buffer: Vec::with_capacity(4096),
+             data_buffer: Vec::new(),
++            pending_ctrl: Vec::new(),
+         }
+     }
+ }
+@@ -472,7 +479,29 @@ impl<S: AsyncRead + AsyncWrite + Unpin> SmuxStream<S> {
+     }
+ }
+ 
+-impl<S: AsyncRead + Unpin> AsyncRead for SmuxStream<S> {
++impl<S: AsyncWrite + Unpin> SmuxStream<S> {
++    /// veil: write queued window updates without blocking.
++    fn flush_ctrl(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
++        if self.pending_ctrl.is_empty() {
++            return Ok(());
++        }
++        let ctrl = std::mem::take(&mut self.pending_ctrl);
++        match Pin::new(&mut self.inner).poll_write(cx, &ctrl) {
++            Poll::Ready(Ok(n)) => {
++                self.pending_ctrl = ctrl[n..].to_vec();
++                let _ = Pin::new(&mut self.inner).poll_flush(cx);
++                Ok(())
++            }
++            Poll::Ready(Err(e)) => Err(e),
++            Poll::Pending => {
++                self.pending_ctrl = ctrl;
++                Ok(())
++            }
++        }
++    }
++}
++
++impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for SmuxStream<S> {
+     fn poll_read(
+         mut self: Pin<&mut Self>,
+         cx: &mut Context<'_>,
+@@ -485,6 +514,10 @@ impl<S: AsyncRead + Unpin> AsyncRead for SmuxStream<S> {
+             self.read_buffer.len()
+         );
+ 
++        if let Err(e) = self.flush_ctrl(cx) {
++            return Poll::Ready(Err(e));
++        }
++
+         // Drain data buffer first
+         if !self.data_buffer.is_empty() {
+             let len = std::cmp::min(buf.len(), self.data_buffer.len());
+@@ -526,6 +559,20 @@ impl<S: AsyncRead + Unpin> AsyncRead for SmuxStream<S> {
+                                 .self_increment
+                                 .wrapping_add(segment.data.len() as u32);
+ 
++                            // veil: tell the peer we consumed it, or it stops after one window
++                            if self.state.should_send_update() {
++                                let upd = SmuxSegment::upd(
++                                    self.state.stream_id,
++                                    self.state.self_read,
++                                    self.state.self_window,
++                                );
++                                self.pending_ctrl.extend_from_slice(&upd.encode());
++                                self.state.self_increment = 0;
++                                if let Err(e) = self.flush_ctrl(cx) {
++                                    return Poll::Ready(Err(e));
++                                }
++                            }
++
+                             let len = std::cmp::min(buf.len(), segment.data.len());
+                             buf[..len].copy_from_slice(&segment.data[..len]);
+ 
+@@ -645,6 +692,9 @@ impl<S: AsyncWrite + Unpin> AsyncWrite for SmuxStream<S> {
+     }
+ 
+     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
++        if let Err(e) = self.flush_ctrl(cx) {
++            return Poll::Ready(Err(e));
++        }
+         Pin::new(&mut self.inner).poll_flush(cx)
+     }
+ 

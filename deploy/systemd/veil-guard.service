@@ -1,0 +1,23 @@
+[Unit]
+Description=Veil: guard model (Qwen3Guard 0.6B on llama.cpp, loopback only)
+After=network.target
+PartOf=veil.target
+RequiresMountsFor=@ROOT@
+ConditionPathExists=@ROOT@/models/qwen3guard-gen-0.6b-q8_0.gguf
+
+[Service]
+User=@USER@
+WorkingDirectory=@ROOT@
+# loopback only, 1 slot, no /slots endpoint, unload after 15 idle minutes,
+# 2048-token context + 8-bit KV cache keeps RAM near 1 GB
+ExecStart=@ROOT@/build/llama.cpp/out/bin/llama-server -m @ROOT@/models/qwen3guard-gen-0.6b-q8_0.gguf --host 127.0.0.1 --port 8712 -t @THREADS@ -tb @THREADS@ -c 2048 -fa on -ctk q8_0 -ctv q8_0 -np 1 --no-slots --no-webui --sleep-idle-seconds 900 -lv 1
+StandardOutput=append:@ROOT@/run/guard.log
+StandardError=inherit
+Nice=10
+CPUWeight=20
+MemoryMax=1600M
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=veil.target

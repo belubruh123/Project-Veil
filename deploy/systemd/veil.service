@@ -1,0 +1,22 @@
+[Unit]
+Description=Veil: board server (public 127.0.0.1:8710, mod panel 127.0.0.1:8711)
+After=network.target veil-tor.service veil-guard.service veil-judge.service
+PartOf=veil.target
+RequiresMountsFor=@ROOT@
+ConditionPathExists=@ROOT@/build/target/release/veil
+
+[Service]
+User=@USER@
+WorkingDirectory=@ROOT@
+Environment=VEIL_DATA=@ROOT@/data
+ExecStart=@ROOT@/build/target/release/veil
+StandardOutput=append:@ROOT@/run/veil.log
+StandardError=inherit
+Nice=5
+CPUWeight=50
+MemoryMax=256M
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=veil.target

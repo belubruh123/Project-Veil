@@ -1,0 +1,812 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#000000">
+<title>veil</title>
+<style>
+:root{--fg:#f3f3f3;--mut:#8a8a8a;--dim:#555;--line:#1a1a1a;--card:#0b0b0b;--bad:#ff9a8f}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:#000;color:var(--fg);font:16px/1.75 -apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Microsoft JhengHei","Heiti TC",system-ui,sans-serif;-webkit-font-smoothing:antialiased;letter-spacing:.02em;-webkit-text-size-adjust:100%}
+body{max-width:600px;margin:0 auto;padding:0 18px calc(28px + env(safe-area-inset-bottom));min-height:100vh;display:flex;flex-direction:column}
+main{flex:1}
+::selection{background:#fff;color:#000}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;letter-spacing:inherit}
+[hidden]{display:none!important}
+.top{display:flex;justify-content:center;padding:34px 0 26px}
+.logo{height:40px;width:auto;display:block}
+.mut{color:var(--mut)}
+.pill{background:var(--fg);color:#000;font-weight:700;font-size:15px;padding:9px 22px;border-radius:999px;transition:opacity .2s,transform .1s}
+.pill:active{transform:scale(.97)}
+.pill:disabled{opacity:.22;cursor:default}
+.pill.big{display:block;width:100%;padding:14px;font-size:16px;margin-top:16px}
+.ghost{color:var(--mut);font-size:13px;padding:2px 8px;border-radius:999px}
+.ghost:hover{color:var(--fg)}
+
+/* rules: a numbered rule sheet */
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:24px 22px}
+.rules h1{font-size:20px;font-weight:800;letter-spacing:.04em}
+.rules .sub{font-size:13px;color:var(--mut);margin-top:2px}
+.rules h2{display:flex;gap:10px;font-size:15px;font-weight:800;margin:24px 0 4px;padding-bottom:8px;border-bottom:1px solid #262626}
+.rules h2 span{color:var(--mut);font-weight:700}
+.rules ol{list-style:none;padding:0}
+.rules ol li{counter-increment:rule;display:grid;grid-template-columns:30px 1fr;padding:9px 0;border-bottom:1px solid #151515;font-size:15px;line-height:1.7;color:#cfcfcf}
+.rules ol li::before{content:counter(rule);font-weight:800;color:var(--fg);font-variant-numeric:tabular-nums}
+.rules ol li:last-child{border-bottom:0}
+.rules li b{display:block;color:var(--fg);font-weight:700}
+.rules .sheet{counter-reset:rule}
+.rules .help{margin-top:24px;padding:14px 16px;border:1px solid #262626;border-radius:14px}
+.rules .help h3{font-size:14px;font-weight:800;margin-bottom:4px}
+.rules .help p{font-size:14px;color:#cfcfcf;margin-bottom:14px}
+.rules .help dl{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;margin-top:8px;font-size:14px}
+.rules .help dt{font-weight:800;font-variant-numeric:tabular-nums}
+.rules .help dd{color:#cfcfcf}
+#gate .rules{max-height:min(52vh,520px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#333 transparent}
+
+/* loading: an approximate countdown */
+.load{margin-top:22px;padding:22px;border-radius:22px;border:1px solid var(--line);background:var(--card);animation:in .4s ease both}
+.eta small{display:block;font-size:13px;color:var(--mut)}
+.eta b{display:block;font-size:44px;line-height:1.15;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:0}
+.eta b span{font-size:18px;font-weight:700;margin-left:6px}
+.lrow{display:flex;justify-content:space-between;gap:12px;margin-top:10px;font-size:14px}
+.lrow b{font-weight:600}
+.num{font-variant-numeric:tabular-nums;color:var(--mut)}
+.why{font-size:13.5px;color:var(--mut);margin-top:14px;line-height:1.7}
+.fact{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);transition:opacity .4s}
+.fact.out{opacity:0}
+.fact small{display:block;font-size:12px;color:var(--dim);letter-spacing:.12em}
+.fact span{font-size:14.5px;color:#cfcfcf}
+.load.err .eta{display:none}
+.load .pill{margin-top:16px}
+
+/* agree */
+.agree{margin-top:22px;animation:in .4s ease both}
+.check{display:flex;align-items:center;gap:12px;font-size:15.5px;cursor:pointer;user-select:none;padding:4px 2px}
+.check input{appearance:none;-webkit-appearance:none;width:22px;height:22px;flex:none;border:1.5px solid #555;border-radius:7px;display:grid;place-items:center;transition:background .15s,border-color .15s}
+.check input::after{content:"";width:6px;height:11px;border:solid #000;border-width:0 2.5px 2.5px 0;transform:rotate(45deg) translate(-1px,-1px);opacity:0}
+.check input:checked{background:var(--fg);border-color:var(--fg)}
+.check input:checked::after{opacity:1}
+
+/* compose: a white card to write in, the button under it */
+.ccard{background:var(--card);border:1px solid #1f1f1f;border-radius:22px;overflow:hidden}
+.chead{display:block;padding:13px 20px;background:#fff;color:#111;font-size:15.5px;font-weight:800;letter-spacing:.04em}
+.ccard textarea{padding:14px 20px 0}
+.ccard textarea::placeholder{color:#5e5e5e}
+textarea{width:100%;display:block;background:none;border:0;outline:0;resize:none;color:var(--fg);font:inherit;font-size:17px;line-height:1.7;min-height:128px;max-height:60vh}
+textarea::placeholder{color:#9b9b9b}
+textarea:disabled{opacity:.5}
+.cfoot{display:flex;align-items:center;justify-content:flex-end;padding:4px 18px 12px;min-height:34px}
+.ccard .num{color:var(--dim);font-size:13px}
+.send{display:block;width:100%;margin-top:12px;padding:15px;font-size:17px;font-weight:800;letter-spacing:.12em;border-radius:999px;background:var(--fg);color:#000;transition:transform .1s}
+.send:active{transform:scale(.98)}
+.send:disabled{background:#171717;color:#626262;cursor:default}
+.send.busy{background:#d4d4d4;color:#000;letter-spacing:.04em}
+.lock{text-align:center;margin-top:11px;font-size:12.5px;color:var(--dim)}
+.note{font-size:14.5px;padding:13px 16px;margin-top:14px;border-radius:18px;background:var(--card);border:1px solid var(--line);animation:in .35s ease both}
+.note.ok{color:var(--fg);border-color:#2a2a2a}
+.note.bad{color:var(--bad)}
+
+/* feed: one card per post, no replies */
+.tabs{display:flex;gap:6px;margin-top:26px;padding:4px;border-radius:999px;background:#0e0e0e;border:1px solid var(--line)}
+.tab{flex:1;padding:9px 0;border-radius:999px;font-size:14.5px;font-weight:700;color:var(--mut)}
+.tab.on{background:var(--fg);color:#000}
+.tab .num{margin-left:6px;color:inherit;opacity:.6;font-weight:600}
+#feed,#mine{margin-top:12px}
+.post{display:flex;gap:12px;padding:16px 16px 14px;margin-bottom:10px;border-radius:20px;background:var(--card);border:1px solid #1c1c1c;animation:in .45s ease both}
+.av{width:38px;height:38px;border-radius:50%;flex:none;overflow:hidden;background:#3a3a3a}
+.av svg{display:block;width:100%;height:100%;fill:rgba(255,255,255,.92)}
+.col{flex:1;min-width:0}
+.meta{display:flex;align-items:center;gap:8px;font-size:14px;line-height:1.5}
+.meta b{font-weight:800}
+.meta .ghost{margin-left:auto;margin-right:-6px;color:var(--dim)}
+.meta .no{color:var(--dim);font-variant-numeric:tabular-nums}
+.txt{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:4px;font-size:15.5px;line-height:1.7}
+.center{text-align:center;padding:44px 0;font-size:14.5px}
+.wide{display:block;margin:18px auto 0;font-size:14px}
+/* my posts: what this device sent, with its review state */
+.minehint{font-size:13px;color:var(--mut);margin:14px 4px 0;line-height:1.6}
+.mine{padding:14px 16px;margin-bottom:10px;border-radius:20px;background:var(--card);border:1px solid #1c1c1c}
+.mhead{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--mut)}
+.mhead span:last-child{margin-left:auto;white-space:nowrap}
+.state{font-size:12.5px;font-weight:800;padding:3px 10px;border-radius:999px;border:1px solid #333;color:#cfcfcf;letter-spacing:.04em}
+.state.live{background:var(--fg);border-color:var(--fg);color:#000}
+.state.rejected,.state.removed,.state.invalid{color:#777;border-color:#262626}
+.mine .txt{margin-top:8px;color:#d8d8d8;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.mine .code{display:flex;align-items:center;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid #161616;font-size:12px;color:var(--dim)}
+.mine .code span,.mine .code .ghost{flex:none;white-space:nowrap}
+.mine .code code{flex:1;min-width:0;font:11.5px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:0;overflow-wrap:anywhere;color:#8a8a8a}
+.mine .code .ghost{font-size:12.5px;padding:2px 6px}
+.lookup{display:flex;gap:8px;margin-top:16px}
+.lookup input{flex:1;min-width:0;background:#0b0b0b;border:1px solid #222;border-radius:999px;padding:10px 16px;color:var(--fg);font:13px ui-monospace,SFMono-Regular,Menlo,monospace;outline:0}
+.lookup input:focus{border-color:#444}
+
+/* footer */
+footer{margin-top:44px;padding-top:16px;border-top:1px solid var(--line);font-size:12.5px;color:var(--dim);text-align:center}
+footer summary{cursor:pointer;list-style:none;display:inline-block;padding:4px 10px;border-radius:999px;color:var(--mut)}
+footer summary::-webkit-details-marker{display:none}
+footer details[open] summary{color:var(--fg)}
+footer details .rules{text-align:left;margin:12px 0 8px}
+.tor{margin-top:8px;display:flex;justify-content:center;align-items:center;gap:6px;flex-wrap:wrap}
+.tor code{font:12px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--dim);word-break:break-all;letter-spacing:0}
+
+dialog{margin:auto;width:min(520px,calc(100% - 28px));background:#0a0a0a;color:var(--fg);border:1px solid #1f1f1f;border-radius:22px;padding:24px}
+dialog::backdrop{background:rgba(0,0,0,.72);backdrop-filter:blur(6px)}
+dialog h2{font-size:18px;font-weight:700;margin-bottom:6px}
+dialog p{font-size:14.5px}
+dialog textarea{border:1px solid #222;border-radius:14px;padding:10px 12px;min-height:90px;font-size:15px;margin-top:12px}
+dialog .end{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
+@keyframes in{from{opacity:0;transform:translateY(6px)}}
+@media (min-width:640px){.logo{height:46px}.top{padding:44px 0 30px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top"><svg class="logo" viewBox="12 -749 1776 783" role="img" aria-label="veil"><path fill="#fff" d="M613 -500Q608 -463 600.0 -424.5Q592 -386 583.0 -350.5Q574 -315 564 -286Q543 -221 521.0 -173.5Q499 -126 487 -104Q462 -59 434.5 -37.0Q407 -15 373.0 -7.5Q339 0 292 0H144Q120 0 103.5 -15.5Q87 -31 85 -53L32 -500H262L259 -126H268Q289 -126 298.0 -138.5Q307 -151 323 -190Q334 -218 342.5 -248.0Q351 -278 359 -318Q370 -369 375.5 -419.0Q381 -469 384 -500ZM913.0 -514Q1017.0 -514 1074.0 -492.5Q1131.0 -471 1150.5 -430.0Q1170.0 -389 1161.0 -328Q1155.0 -283 1130.0 -258.0Q1105.0 -233 1060.5 -221.0Q1016.0 -209 948.0 -204L682.0 -184L695.0 -283L893.0 -303Q914.0 -305 928.0 -308.5Q942.0 -312 950.5 -321.0Q959.0 -330 961.0 -349Q962.0 -360 959.0 -367.0Q956.0 -374 946.0 -377.0Q936.0 -380 915.0 -379Q894.0 -379 880.0 -373.5Q866.0 -368 857.0 -355.5Q848.0 -343 841.5 -320.0Q835.0 -297 829.0 -261Q821.0 -212 823.5 -188.0Q826.0 -164 843.0 -156.5Q860.0 -149 894.0 -149Q915.0 -149 951.5 -150.5Q988.0 -152 1028.5 -154.5Q1069.0 -157 1099.0 -160L1113.0 -32Q1078.0 -16 1038.0 -6.0Q998.0 4 957.0 8.0Q916.0 12 876.0 12Q762.0 12 701.0 -19.0Q640.0 -50 620.0 -109.5Q600.0 -169 608.0 -254Q616.0 -334 640.0 -385.0Q664.0 -436 702.0 -464.0Q740.0 -492 793.0 -503.0Q846.0 -514 913.0 -514ZM1442.0 -500 1373.0 0H1164.0L1233.0 -500ZM1407.0 -729Q1441.0 -729 1456.0 -713.0Q1471.0 -697 1467.0 -663L1460.0 -612Q1453.0 -554 1391.0 -554H1309.0Q1243.0 -554 1250.0 -620L1257.0 -671Q1263.0 -729 1326.0 -729ZM1752.0 -700 1677.0 -178Q1673.0 -159 1681.0 -152.5Q1689.0 -146 1716.0 -146H1756.0L1768.0 -10Q1752.0 -1 1724.5 4.0Q1697.0 9 1669.5 11.5Q1642.0 14 1625.0 14Q1541.0 14 1497.5 -25.0Q1454.0 -64 1462.0 -130L1543.0 -700Z"/></svg></header>
+<main>
+  <section id="gate">
+    <div class="card rules" id="rulesBody">
+      <h1>使用規則</h1>
+      <p class="sub">發文前請先讀完，違反規則的貼文不會公開</p>
+      <div class="sheet">
+        <h2><span>一</span>社群基本版規</h2>
+        <ol>
+          <li><p>批評，具爭議性或抒發負面情緒之文章，絕對不得出現任何真實人物之「全名」</p></li>
+          <li><p>嚴禁任何毫無事實根據，惡意中傷，誹謗或惡意損毀他人或團體名譽之言論</p></li>
+        </ol>
+        <h2><span>二</span>詳細審文標準</h2>
+        <ol>
+          <li><p><b>隱私保護</b>負面文章內不得提及足以直接或間接辨認個人身份之姓名，職位，所屬團體或特定特徵，若需提及姓名請進行適當遮蔽（正確範例 林o如，張xx）</p></li>
+          <li><p><b>嚴禁人身攻擊</b>嚴禁對任何特定人士進行污辱，謾罵，諷刺或使用粗俗粗鄙之字眼</p></li>
+          <li><p><b>拒絕網路霸凌</b>嚴禁煽動群體對立，集體公審，孤立或針對特定個人進行持續性的精神騷擾</p></li>
+          <li><p><b>限制不當內容</b>嚴禁發布包含色情，露骨性暗示，血腥，暴力，自殘或任何違反 18+ 限制級之內容</p></li>
+          <li><p><b>避免過度政治化</b>本平台為生活交流空間，請避免發布過於激進或流於政治口水戰之言論</p></li>
+          <li><p><b>法律底線</b>所有投稿內容須嚴格遵守《中華民國法律》，若有違反妨害名譽，個資法等，法律責任由投稿者自負</p></li>
+        </ol>
+        <h2><span>三</span>免責聲明與條款</h2>
+        <ol>
+          <li><p><b>言論責任</b>本平台僅提供匿名發文管道，所有內容皆為網友之個人言論，不代表本站管理團隊之立場</p></li>
+          <li><p><b>版權授權</b>成功送出投稿即代表您無償授權本平台對該內容進行轉載，分享，或因排版需求進行不影響原意之微調</p></li>
+          <li><p><b>管理權限</b>管理團隊擁有最終審查權與刪文權，若經檢舉或發現後續引發嚴重爭議，違法風險，管理團隊有權在不事前通知的情況下直接撤除該文</p></li>
+          <li><p><b>隱私承諾</b>本站技術上絕不記錄，不儲存投稿者的真實 IP 位址，瀏覽器特徵或數位足跡，請安心發言，但切勿以身試法</p></li>
+          <li><p><b>檢舉撤文機制</b>若您發現發布的文章侵犯了您的權益，隱私，請立即私訊官方社群並附上貼文編號，理由與證據，我們將由人工盡速審核並協助撤除</p></li>
+        </ol>
+      </div>
+      <div class="help">
+        <h3>發文須知</h3>
+        <p>每則貼文都會先經過審核，<span class="delay">隔天</span>公布結果，通過的貼文同時公開，送出後可以在我的貼文查看進度，貼文編號顯示在每則貼文的時間旁邊</p>
+        <h3>保護自己</h3>
+        <p>用自己的手機網路發文，不要用公司或公共的 Wi-Fi，網路的管理者看不到你寫了什麼，但看得到有人連上這裡，也不要寫只有你知道的細節，想更保險可以用無痕模式，關掉前記得先複製查詢碼</p>
+        <h3>需要幫忙的時候</h3>
+        <dl>
+          <dt>1925</dt><dd>安心專線 24 小時</dd>
+          <dt>1995</dt><dd>生命線</dd>
+          <dt>1980</dt><dd>張老師</dd>
+          <dt>110 119</dt><dd>有人正處於危險</dd>
+        </dl>
+      </div>
+    </div>
+
+    <div class="load" id="load">
+      <p class="eta"><small>大約還要</small><b id="eta">計算中</b></p>
+      <div class="lrow"><b id="torStatus">準備中</b><span class="num" id="speed"></span></div>
+      <p class="why">為了讓任何人都追蹤不到你，連線會經過三個加密節點轉送，所以需要等一下，趁這段時間先看看規則吧</p>
+      <p class="fact" id="fact"><small id="factK"></small><span id="factT"></span></p>
+      <button class="pill" id="torRetry" type="button" hidden>重試</button>
+    </div>
+
+    <div class="agree" id="agreeBox" hidden>
+      <label class="check"><input type="checkbox" id="agree"><span>我已閱讀並同意使用規則</span></label>
+      <button class="pill big" id="go" type="button" disabled>繼續</button>
+    </div>
+  </section>
+
+  <section id="board" hidden>
+    <form id="compose" class="compose" autocomplete="off">
+      <div class="ccard">
+        <label class="chead" for="text">寫下你想說的</label>
+        <textarea id="text" placeholder="最近最想吐槽的一件事" maxlength="2000" spellcheck="false"></textarea>
+        <div class="cfoot"><span id="count" class="num"></span></div>
+      </div>
+      <button id="send" class="send" disabled>發佈</button>
+      <p class="lock">完全匿名，審核通過後才會公開</p>
+    </form>
+    <div id="noteBox"></div>
+    <nav class="tabs">
+      <button id="tabFeed" class="tab on" type="button">最新貼文</button>
+      <button id="tabMine" class="tab" type="button">我的貼文<span id="mineN" class="num"></span></button>
+    </nav>
+    <div id="feedView">
+      <div id="feed"></div>
+      <p id="empty" class="mut center" hidden>還沒有貼文<br>通過審核的貼文會出現在這裡</p>
+      <button id="more" class="ghost wide" type="button" hidden>載入更多</button>
+    </div>
+    <div id="mineView" hidden>
+      <p class="minehint">這台裝置只記下查詢碼跟送出時間，不會留下貼文內容，審核結果<span class="delay">隔天</span>公布<br>換裝置的話，用查詢碼一樣查得到</p>
+      <div id="mine"></div>
+      <p id="mineEmpty" class="mut center" hidden>還沒有送出的貼文</p>
+      <form id="lookup" class="lookup" autocomplete="off"><input id="code" placeholder="輸入查詢碼" maxlength="60" spellcheck="false" aria-label="查詢碼"><button class="pill" type="submit">查詢</button></form>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <details><summary>使用規則</summary><div id="rulesCopy"></div></details>
+  <div class="tor"><span>Tor 網址</span><code id="onion"></code><button class="ghost" id="copy" type="button">複製</button></div>
+</footer>
+
+<dialog id="report">
+  <h2>檢舉這則貼文</h2>
+  <p class="mut">想讓管理員知道什麼，可以寫在這裡，不寫也可以</p>
+  <textarea id="reason" maxlength="300" placeholder="例如 這則貼文透露了某個人的身分"></textarea>
+  <div class="end"><button class="ghost" id="repCancel" type="button">取消</button><button class="pill" id="repSend" type="button">送出</button></div>
+</dialog>
+
+<!--VEIL_TOR_GLUE-->
+<script>
+"use strict";
+(() => {
+const ONION = "__VEIL_ONION__";
+const WASM = "__VEIL_WASM__";          // SHA-256 of the gzipped WASM Tor client on the mirrors
+const MIRRORS = "__VEIL_MIRRORS__";    // fallback mirror list baked in at bundle time
+const $ = (id) => document.getElementById(id);
+const local = /\.onion$|^127\.0\.0\.1$|^localhost$/.test(location.hostname);
+const BASE = local ? "" : "http://" + ONION;
+const store = {
+  get: (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} },
+};
+
+// ---------- loading screen: an approximate countdown ----------
+// Seconds each step usually takes (live runs over Snowflake, shortcut path: client 2-4 s,
+// relay 3 s, onion 5 s, feed 2 s). The client download is timed from its own byte rate; a
+// step that reports progress counts down with it. The clock only jumps when the estimate
+// moves by more than a few seconds, for example when the shortcut fails and the full
+// relay directory has to be downloaded.
+const STEPS = ["wasm", "start", "bridge", "cons", "md", "hs", "feed", "done"];
+const SECS = { wasm: 6, start: 1, bridge: 4, cons: 18, md: 16, hs: 12, feed: 3, done: 0 };
+let step = 0, frac = 0, stepT = performance.now(), skip = {}, wasmLeft = null, counting = false, shown = null;
+let rx = 0, lastRx = 0, lastT = performance.now(), lastTick = lastT, speed = 0;
+function stage(name, f, label) {
+  const i = STEPS.indexOf(name);
+  if (skip[name]) skip = {};                        // the shortcut failed: the directory is back on the clock
+  if (i > step || (i < step && name !== "wasm")) { step = i; frac = 0; stepT = performance.now(); }
+  if (i === step) frac = Math.max(frac, Math.min(1, Math.max(0, f || 0)));
+  if (label) $("torStatus").textContent = label;
+}
+function estimate() {
+  const name = STEPS[step], spent = (performance.now() - stepT) / 1000;
+  let rest = 0;
+  for (let j = step + 1; j < STEPS.length; j++) if (!skip[STEPS[j]]) rest += SECS[STEPS[j]];
+  let cur = Math.max(SECS[name] * (1 - frac), SECS[name] - spent);
+  if (name === "wasm" && wasmLeft !== null) cur = wasmLeft / (speed > 0 ? Math.max(speed, 8000) : 120000);
+  return rest + Math.max(cur, 0);
+}
+function showEta() {
+  const n = Math.ceil(shown), el = $("eta");
+  if (step >= STEPS.length - 1 || n <= 1) el.textContent = "快好了";
+  else if (n < 100) { el.textContent = n; const u = document.createElement("span"); u.textContent = "秒"; el.append(u); }
+  else { el.textContent = Math.ceil(n / 60); const u = document.createElement("span"); u.textContent = "分鐘"; el.append(u); }
+}
+const ticker = setInterval(() => {
+  const now = performance.now();
+  if (now - lastT >= 1000) {
+    const r = (rx - lastRx) * 1000 / (now - lastT);
+    speed = speed ? speed * 0.5 + r * 0.5 : r;
+    lastRx = rx; lastT = now;
+    $("speed").textContent = speed > 512 ? Math.round(speed / 1024) + " KB/s" : "";
+  }
+  const dt = (now - lastTick) / 1000;
+  lastTick = now;
+  if (!counting) return;
+  const e = estimate();
+  if (shown === null || e > shown + 5 || e < shown - 4) shown = e;
+  else shown = Math.max(0, shown - dt);
+  showEta();
+}, 250);
+
+const FACTS = [
+  ["小知識", "這個網站的伺服器沒有公開位址，就算想找也找不到它在哪裡"],
+  ["小知識", "你的連線包了三層加密，像洋蔥一樣，每個節點只能拆開屬於自己的那一層"],
+  ["小知識", "沒有任何一個節點同時知道你是誰和你在看什麼"],
+  ["小知識", "這個頁面同時存放在世界各地好幾台伺服器上，少了其中幾台也照樣打得開"],
+  ["小知識", "頁面的每一個位元組都經過簽章和雜湊驗證，任何人都沒辦法偷偷竄改"],
+  ["小知識", "網址裡井字號後面的內容，從來不會被送到任何伺服器"],
+  ["小知識", "幫你轉送連線的是世界各地的志願者，他們看不到你傳了什麼"],
+  ["小提醒", "第二次開啟會更快，因為加密連線元件已經存在你的瀏覽器裡"],
+  ["小提醒", "用行動網路也可以，只是第一次需要多一點時間"],
+  ["小提醒", "連線的時候先不要切到別的 App，手機可能會暫停背景連線"],
+  ["小提醒", "貼文裡不要寫出能認出你的細節，像是工作地點，住處或只有你知道的事"],
+];
+let fi = Math.floor(Math.random() * FACTS.length);
+function showFact() { const [k, t] = FACTS[fi++ % FACTS.length]; $("factK").textContent = k; $("factT").textContent = t; }
+showFact();
+const factTimer = setInterval(() => { $("fact").classList.add("out"); setTimeout(() => { showFact(); $("fact").classList.remove("out"); }, 400); }, 7000);
+
+// the WASM client reports in English; show where it is, in plain words
+function torStatus(t) {
+  let m;
+  if (/^Connecting to the Tor network/.test(t)) stage("bridge", 0, "正在尋找中繼節點");
+  else if ((m = /directory \((\d+) KB\)/.exec(t))) stage("cons", +m[1] / 900, "正在下載節點清單");
+  else if (/network directory/.test(t)) stage("cons", 0, "正在下載節點清單");
+  else if ((m = /descriptors (\d+)%/.exec(t))) stage("md", +m[1] / 100, "正在驗證節點資訊");
+  else if (/shortcut/.test(t)) stage("hs", 0.1, "正在建立隱藏連線");
+  else if ((m = /Looking up the onion service \((\d+)\//.exec(t))) stage("hs", 0.08 * +m[1], "正在尋找隱藏服務");
+  else if (/puzzle/.test(t)) stage("hs", 0.4, "正在完成安全驗證");
+  else if (/rendezvous/.test(t)) stage("hs", 0.5, "正在建立隱藏連線");
+  else if (/Introducing/.test(t)) stage("hs", 0.7, "正在建立隱藏連線");
+  else if (/Waiting for the service/.test(t)) stage("hs", 0.85, "正在建立隱藏連線");
+  else if (/^Connected/.test(t)) stage("hs", 1, "即將完成");
+}
+
+// ---------- transport ----------
+// Same-origin fetch when served from the onion (Tor Browser). On a mirror, the in-page WASM
+// Tor client provides window.VeilTransport.fetch: Snowflake -> 3 hops -> rendezvous -> onion.
+const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+const idb = (mode, fn) => new Promise((ok, no) => {
+  const o = indexedDB.open("tor-directory", 1);
+  o.onupgradeneeded = () => o.result.createObjectStore("kv");
+  o.onerror = () => no(o.error);
+  o.onsuccess = () => { const t = o.result.transaction("kv", mode), r = fn(t.objectStore("kv")); t.oncomplete = () => ok(r && r.result); t.onerror = () => no(t.error); };
+});
+// count bytes arriving over the bridge (WebSocket or WebRTC) for the speed readout
+function countBytes() {
+  const count = (e) => { const d = e.data; rx += (d && (d.byteLength || d.size || d.length)) || 0; };
+  const WS = window.WebSocket;
+  if (WS && !WS.counted) {
+    window.WebSocket = class extends WS { constructor(...a) { super(...a); this.addEventListener("message", count); } };
+    window.WebSocket.counted = true;
+  }
+  const PC = window.RTCPeerConnection;
+  if (PC && !PC.counted) {
+    const make = PC.prototype.createDataChannel;
+    PC.prototype.createDataChannel = function (...a) { const ch = make.apply(this, a); ch.addEventListener("message", count); return ch; };
+    PC.counted = true;
+  }
+}
+// Try URLs one after another: the next starts only if the current one is slow to answer,
+// stalls (no bytes for 10 s; `check` calls poke() as data arrives) or fails, and the rest are
+// aborted once one passes `check`. On mobile data this downloads the 1 MB client once instead
+// of from every mirror at the same time.
+function first(urls, check, gap) {
+  return new Promise((res, rej) => {
+    let n = 0, live = 0, done = false;
+    const ac = [];
+    const next = () => {
+      if (done) return;
+      if (n >= urls.length) { if (!live) rej(new Error("none")); return; }
+      const a = new AbortController(), u = urls[n++];
+      ac.push(a); live++;
+      let t = setTimeout(next, gap);
+      fetch(u, { signal: a.signal, credentials: "omit", referrerPolicy: "no-referrer" })
+        .then((r) => {
+          const poke = () => { clearTimeout(t); t = setTimeout(next, 10000); };
+          poke();
+          return check(r, poke);
+        })
+        .then((v) => { clearTimeout(t); if (done) return; done = true; ac.forEach((x) => x === a || x.abort()); res(v); },
+              () => { clearTimeout(t); live--; next(); });
+    };
+    next();
+  });
+}
+async function getWasm() {
+  const c = await idb("readonly", (s) => s.get("wasm")).catch(() => null);
+  if (c && c.h === WASM && c.b && hex(await crypto.subtle.digest("SHA-256", c.b)) === WASM) return c.b;
+  const srcs = [...new Set([...(window.VEIL_MIRRORS || []), ...MIRRORS.split(",")]
+    .filter((u) => /^https:\/\/[^/]+$/.test(u) || /^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(u)))];
+  let best = 0;
+  const b = await first(srcs.map((m) => m + "/" + WASM), async (r, poke) => {
+    if (!r.ok) throw new Error(String(r.status));
+    const size = +r.headers.get("content-length") || 1100000, rd = r.body.getReader(), parts = [];
+    let n = 0;
+    for (;;) {
+      const { done, value } = await rd.read();
+      if (done) break;
+      parts.push(value); n += value.length; rx += value.length; poke();
+      if (n > best) { best = n; wasmLeft = Math.max(0, size - n); stage("wasm", n / size); }
+    }
+    const out = new Uint8Array(n);
+    let o = 0;
+    parts.forEach((p) => { out.set(p, o); o += p.length; });
+    if (hex(await crypto.subtle.digest("SHA-256", out)) !== WASM) throw new Error("hash"); // pinned by hash
+    return out.buffer;
+  }, 4000);
+  idb("readwrite", (s) => s.put({ h: WASM, b }, "wasm")).catch(() => {});
+  return b;
+}
+// The publisher's signed shortcut (the entry page checked its signature): its own Tor's relay
+// list trimmed to a few dozen relays, plus the service's descriptor. A first visit then skips
+// the ~2 MB directory download and the descriptor lookup; the client falls back if it fails.
+async function fastData() {
+  const e = window.VEIL_FAST;
+  if (!e || typeof e.content !== "string" || !(e.tags || []).some((t) => t[0] === "d" && t[1] === "veil-fast")) return null;
+  if (Math.abs(Date.now() / 1000 - e.created_at) > 6 * 3600) return null;
+  try {
+    const bin = Uint8Array.from(atob(e.content), (c) => c.charCodeAt(0));
+    const j = JSON.parse(await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
+    return j.v === 1 && j.c && j.m && j.d ? { consensus: j.c, microdescs: j.m, descriptor: j.d } : null;
+  } catch (_) { return null; }
+}
+async function startTor() {
+  if (typeof wasm_bindgen !== "function" || !/^[0-9a-f]{64}$/.test(WASM)) throw new Error("no Tor client in this copy");
+  countBytes();
+  const fast = await fastData();
+  const dirCache = await idb("readonly", (s) => s.get("dir")).catch(() => null);
+  // the signed shortcut replaces the directory download; a stored directory makes it short
+  if (fast) skip = { cons: 1, md: 1 };
+  else if (dirCache) { SECS.cons = 4; SECS.md = 4; }
+  if (fast) SECS.hs = 6;
+  counting = true;
+  stage("wasm", 0, "正在下載加密連線元件");
+  const gz = await getWasm();
+  wasmLeft = null;
+  stage("start", 0, "正在啟動加密連線");
+  const raw = await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  await wasm_bindgen({ module_or_path: raw });
+  const tor = await wasm_bindgen.VeilTor.connect({
+    onion: ONION, port: 80, dirCache, fast, debug: window.VEIL_DEBUG ? 1 : undefined,
+    transports: [{ type: "snowflake-ws" }, { type: "snowflake-webrtc" }],
+    onProgress: torStatus,
+  });
+  const dc = tor.dirCache(); // null after the shortcut: keep what is stored
+  if (dc) idb("readwrite", (s) => s.put(dc, "dir")).catch(() => {});
+  window.VeilTransport = {
+    fetch: async (url, opts = {}) => {
+      const u = new URL(url), body = opts.body ? new TextEncoder().encode(opts.body) : null;
+      const r = await tor.fetch(opts.method || "GET", u.pathname + u.search, Object.entries(opts.headers || {}), body);
+      return new Response([101, 204, 205, 304].includes(r.status) ? null : r.body, { status: r.status, headers: r.headers });
+    },
+  };
+}
+function net(path, opts) {
+  if (local) return fetch(path, opts);
+  if (window.VeilTransport && window.VeilTransport.fetch) return window.VeilTransport.fetch(BASE + path, opts);
+  return Promise.reject(new Error("no-transport"));
+}
+async function api(path, body) {
+  const opts = body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {};
+  const r = await net(path, opts);
+  let j = {};
+  try { j = await r.json(); } catch (_) {}
+  return { http: r.status, ...j };
+}
+
+// ---------- proof of work (SHA-256 hashcash, run in parallel workers) ----------
+const WORKER = `"use strict";
+const K=new Int32Array([0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]);
+self.onmessage=function(e){var d=e.data,p=new TextEncoder().encode(d.prefix),pl=p.length,b=new Uint8Array(64),W=new Int32Array(64),n=d.start,c=0;b.set(p);
+for(;;){var s=String(n),L=pl+s.length,i;for(i=0;i<s.length;i++)b[pl+i]=s.charCodeAt(i);b[L]=128;for(i=L+1;i<64;i++)b[i]=0;var bl=L*8;b[62]=bl>>>8;b[63]=bl&255;
+for(i=0;i<16;i++)W[i]=b[4*i]<<24|b[4*i+1]<<16|b[4*i+2]<<8|b[4*i+3];
+for(i=16;i<64;i++){var x=W[i-15],y=W[i-2];W[i]=((x>>>7|x<<25)^(x>>>18|x<<14)^(x>>>3))+W[i-7]+((y>>>17|y<<15)^(y>>>19|y<<13)^(y>>>10))+W[i-16]|0}
+var A=0x6a09e667,B=0xbb67ae85|0,C=0x3c6ef372,D=0xa54ff53a|0,E=0x510e527f,F=0x9b05688c|0,G=0x1f83d9ab,H=0x5be0cd19;
+for(i=0;i<64;i++){var t1=H+((E>>>6|E<<26)^(E>>>11|E<<21)^(E>>>25|E<<7))+(E&F^~E&G)+K[i]+W[i]|0,t2=((A>>>2|A<<30)^(A>>>13|A<<19)^(A>>>22|A<<10))+(A&B^A&C^B&C)|0;H=G;G=F;F=E;E=D+t1|0;D=C;C=B;B=A;A=t1+t2|0}
+var h0=A+0x6a09e667|0,h1=B+0xbb67ae85|0,z=Math.clz32(h0);if(z===32)z+=Math.clz32(h1);
+if(z>=d.bits){postMessage({nonce:s});return}n+=d.step;if(++c===65536){postMessage({tick:c});c=0}}};`;
+let workerURL = null;
+function mkWorker() {
+  // blob: workers are refused in opaque-origin frames; data: workers are not
+  try { workerURL = workerURL || URL.createObjectURL(new Blob([WORKER], { type: "text/javascript" })); return new Worker(workerURL); }
+  catch (_) { return new Worker("data:text/javascript," + encodeURIComponent(WORKER)); }
+}
+function solve(token, bits, onProgress) {
+  const N = Math.max(1, Math.min(4, navigator.hardwareConcurrency || 2));
+  const expected = Math.pow(2, bits), t0 = performance.now();
+  let done = 0;
+  onProgress(expected / (N * 1.5e6));                 // until measured: about 1.5 MH/s a core
+  return new Promise((resolve, reject) => {
+    const ws = [];
+    const stop = () => ws.forEach((w) => w.terminate());
+    for (let i = 0; i < N; i++) {
+      const w = mkWorker();
+      ws.push(w);
+      w.onmessage = (e) => {
+        if (e.data.nonce) { stop(); resolve(e.data.nonce); }
+        else { done += e.data.tick; const rate = done / ((performance.now() - t0) / 1000); onProgress(Math.max(0, expected - done) / rate); }
+      };
+      w.onerror = (e) => { stop(); reject(e); };
+      w.postMessage({ prefix: token + ":", bits, start: i, step: N });
+    }
+  });
+}
+
+// ---------- UI helpers ----------
+// "送出中 約 8 秒" on the button: proof of work is timed from the hash rate, the request
+// from how long the server says a check takes
+let checkSecs = 2, doneAt = 0; // the server answers at once: only the round trip after the proof of work
+function countdown(btn, word) {
+  const tick = () => {
+    const n = Math.ceil((doneAt - performance.now()) / 1000);
+    btn.textContent = n > 1 ? word + " 約 " + n + " 秒" : word;
+  };
+  tick();
+  const t = setInterval(tick, 250);
+  return () => clearInterval(t);
+}
+function powProgress(left) {
+  // seconds of hashing still expected, plus the request
+  doneAt = performance.now() + (left + checkSecs + 2) * 1000;
+}
+function note(kind, msg, action) {
+  const box = $("noteBox");
+  box.textContent = "";
+  if (!msg) return;
+  const p = document.createElement("p");
+  p.className = "note " + kind;
+  p.textContent = msg;
+  if (action) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "ghost"; b.textContent = action[0]; b.onclick = action[1];
+    p.append(" ", b);
+  }
+  box.appendChild(p);
+}
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+function ago(t) {
+  const s = Date.now() / 1000 - t;
+  if (s < 3600) return "剛剛";
+  if (s < 86400) return Math.floor(s / 3600) + " 小時前";
+  if (s < 604800) return Math.floor(s / 86400) + " 天前";
+  const d = new Date(t * 1000);
+  return (d.getMonth() + 1) + "月" + d.getDate() + "日";
+}
+// The default profile picture every platform uses: a person on a solid colour. The colour comes
+// from the post number, so a post keeps it on every visit; it says nothing about who wrote it.
+const AV_COLORS = ["#ef5350", "#ec407a", "#ab47bc", "#7e57c2", "#5c6bc0", "#42a5f5", "#29b6f6", "#26c6da",
+  "#26a69a", "#66bb6a", "#9ccc65", "#ffb300", "#ffa726", "#ff7043", "#8d6e63", "#78909c"];
+const SVG = "http://www.w3.org/2000/svg";
+function avatar(id) {
+  const a = document.createElement("div");
+  a.className = "av";
+  // Fibonacci hashing (the high bits of id × 2^32/φ): neighbouring post numbers land far apart
+  a.style.background = AV_COLORS[Math.floor((Math.imul(id >>> 0, 0x9e3779b1) >>> 0) / 4294967296 * AV_COLORS.length)];
+  const svg = document.createElementNS(SVG, "svg"), head = document.createElementNS(SVG, "circle"), body = document.createElementNS(SVG, "path");
+  svg.setAttribute("viewBox", "0 0 40 40"); svg.setAttribute("aria-hidden", "true");
+  head.setAttribute("cx", "20"); head.setAttribute("cy", "15.5"); head.setAttribute("r", "7.5");
+  body.setAttribute("d", "M4.5 40c0-8.6 6.9-14.5 15.5-14.5S35.5 31.4 35.5 40z");
+  svg.append(head, body);
+  a.append(svg);
+  return a;
+}
+
+// ---------- feed ----------
+let cursor = null, loading = false;
+function render(p) {
+  const card = el("article", "post"), col = el("div", "col"), meta = el("div", "meta");
+  const rep = el("button", "ghost", "檢舉");
+  rep.type = "button"; rep.onclick = () => openReport(p.id);
+  meta.append(el("b", "", "匿名"), el("span", "mut", ago(p.at)), el("span", "no", "#" + p.id), rep);
+  col.append(meta, el("div", "txt", p.text));
+  card.append(avatar(p.id), col);
+  return card;
+}
+async function load(reset) {
+  if (loading) return;
+  loading = true;
+  try {
+    const r = await api("/api/posts?limit=20" + (cursor && !reset ? "&cursor=" + encodeURIComponent(cursor) : ""));
+    if (reset) $("feed").textContent = "";
+    (r.posts || []).forEach((p) => $("feed").appendChild(render(p)));
+    cursor = r.next || null;
+    $("more").hidden = !cursor;
+    $("empty").hidden = $("feed").childElementCount > 0;
+  } catch (_) {
+    $("empty").hidden = $("feed").childElementCount > 0;
+  } finally { loading = false; }
+}
+
+// ---------- my posts: receipts kept on this device ----------
+// Each post gets a receipt (查詢碼). The server shows nothing but 審核中 until the next day,
+// when the result comes out and an approved post goes live; this list asks for the states.
+const MINE_KEY = "mine";
+// only the code, when it was sent and its state: never the text, so a phone someone else picks
+// up doesn't show what was posted (older entries lose their text on the next save)
+const mineList = () => { try { return JSON.parse(store.get(MINE_KEY) || "[]").map(({ r, t, st, id }) => ({ r, t, st, id })); } catch (_) { return []; } };
+const saveMine = (l) => store.set(MINE_KEY, JSON.stringify(l.slice(0, 50).map(({ r, t, st, id }) => ({ r, t, st, id }))));
+const twDay = (ms) => Math.floor((ms / 1000 + 8 * 3600) / 86400); // calendar day in Taiwan
+let delayHours = 24, mineAt = 0;
+const STATE = { review: "審核中", live: "已通過", rejected: "未通過", removed: "已移除", invalid: "查無此碼" };
+function sentAt(ms) {
+  const d = new Date(ms), days = twDay(Date.now()) - twDay(ms);
+  const hm = String(d.getHours()).padStart(2, "0") + " " + String(d.getMinutes()).padStart(2, "0");
+  return (days === 0 ? "今天" : days === 1 ? "昨天" : (d.getMonth() + 1) + "月" + d.getDate() + "日") + " " + hm.replace(" ", "點") + "分";
+}
+function whenResult(m) {
+  if (m.st && m.st !== "review") return "";
+  if (delayHours < 24) return "稍後公布結果";
+  if (!m.t) return "";
+  const left = Math.floor(delayHours / 24) - (twDay(Date.now()) - twDay(m.t));
+  return left === 1 ? "明天公布結果" : left === 0 ? "今天公布結果" : left > 1 ? left + " 天後公布結果" : "";
+}
+function showMine() {
+  const l = mineList(), box = $("mine");
+  box.textContent = "";
+  $("mineN").textContent = l.length ? String(l.length) : "";
+  $("mineEmpty").hidden = l.length > 0;
+  l.forEach((m, i) => {
+    const card = el("article", "mine"), top = el("div", "mhead"), st = m.st || "review";
+    top.append(el("b", "state " + st, STATE[st] + (st === "live" && m.id ? " #" + m.id : "")));
+    top.append(el("span", "", whenResult(m)), el("span", "", m.t ? sentAt(m.t) : ""));
+    card.append(top);
+    const code = el("div", "code"), copyBtn = el("button", "ghost", "複製"), del = el("button", "ghost", "移除");
+    copyBtn.type = del.type = "button";
+    copyBtn.onclick = () => navigator.clipboard && navigator.clipboard.writeText(m.r).then(() => { copyBtn.textContent = "已複製"; });
+    del.onclick = () => { const n = mineList(); n.splice(i, 1); saveMine(n); showMine(); };
+    code.append(el("span", "", "查詢碼"), el("code", "", m.r), copyBtn, del);
+    card.append(code);
+    box.append(card);
+  });
+}
+async function refreshMine(force) {
+  const l = mineList();
+  if (!l.length || (!force && Date.now() - mineAt < 60000)) return;
+  mineAt = Date.now();
+  try {
+    const proof = await pow("status");
+    const r = await api("/api/status", { receipts: l.slice(0, 20).map((m) => m.r), ...proof });
+    if (!r.results) return;
+    const now = mineList();
+    r.results.forEach((x, i) => {
+      const m = now.find((y) => y.r === l[i].r);
+      if (m) { m.st = x.state; if (x.id) m.id = x.id; }
+    });
+    saveMine(now); showMine();
+  } catch (_) { mineAt = 0; }
+}
+function tab(mine) {
+  $("tabFeed").classList.toggle("on", !mine); $("tabMine").classList.toggle("on", mine);
+  $("feedView").hidden = mine; $("mineView").hidden = !mine;
+  if (mine) { showMine(); refreshMine(false); }
+}
+$("tabFeed").onclick = () => tab(false);
+$("tabMine").onclick = () => tab(true);
+$("lookup").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const r = $("code").value.trim().toUpperCase().replace(/[^0-9A-Z]/g, "").replace(/(.{4})(?!$)/g, "$1-");
+  if (r.length < 30) return;
+  const l = mineList();
+  if (!l.some((m) => m.r === r)) l.unshift({ r, t: 0, s: "" });
+  saveMine(l); $("code").value = ""; showMine(); refreshMine(true);
+});
+saveMine(mineList()); // drops the text older versions kept
+showMine();
+
+// ---------- compose ----------
+let maxLen = 2000;
+const ta = $("text");
+function grow() {
+  ta.style.height = "auto";
+  ta.style.height = Math.max(128, ta.scrollHeight) + "px";
+  const n = ta.value.trim().length;
+  $("send").disabled = n < 3 || n > maxLen;
+  $("count").textContent = n > maxLen - 200 ? String(maxLen - n) : "";
+}
+ta.addEventListener("input", grow);
+// a prompt in the placeholder to get people started, a different one per visit
+const PROMPTS = ["最近最想吐槽的一件事", "希望身邊有什麼改變", "有什麼話一直沒說出口", "今天發生了什麼事",
+  "一個你覺得不合理的規定", "最近讓你開心的小事", "想讓大家知道的一件事", "一個你想推薦給大家的東西"];
+ta.placeholder = PROMPTS[Math.floor(Math.random() * PROMPTS.length)];
+ta.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") $("compose").requestSubmit(); });
+
+async function pow(purpose) {
+  const c = await api("/api/challenge?purpose=" + purpose);
+  const nonce = await solve(c.token, c.bits, powProgress);
+  return { token: c.token, nonce };
+}
+
+$("compose").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = ta.value.trim();
+  if (text.length < 3) return;
+  const btn = $("send");
+  btn.disabled = true; btn.classList.add("busy"); ta.disabled = true; note("", "");
+  doneAt = performance.now() + (checkSecs + 6) * 1000;
+  const stop = countdown(btn, "送出中");
+  try {
+    let r;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const proof = await pow("post");
+      doneAt = performance.now() + (checkSecs + 2) * 1000;
+      r = await api("/api/posts", { text, ...proof });
+      if (!r.retry) break;
+    }
+    if (r.http === 202) {
+      if (r.receipt) { const l = mineList(); l.unshift({ r: r.receipt, t: Date.now(), st: "review" }); saveMine(l); showMine(); }
+      note("ok", r.message || "已送出", ["查看我的貼文", () => { note("", ""); tab(true); }]);
+      ta.value = "";
+    }
+    else note("bad", r.message || "送出失敗，請再試一次");
+  } catch (_) {
+    note("bad", "網路不太穩，請再試一次");
+  } finally {
+    stop(); btn.classList.remove("busy"); btn.textContent = "發佈"; ta.disabled = false; grow();
+  }
+});
+
+// ---------- report ----------
+let reportId = null;
+function openReport(id) { reportId = id; $("reason").value = ""; $("report").showModal(); }
+$("repCancel").onclick = () => $("report").close();
+$("repSend").onclick = async () => {
+  const b = $("repSend");
+  b.disabled = true;
+  doneAt = performance.now() + (checkSecs + 6) * 1000;
+  const stop = countdown(b, "送出中");
+  try {
+    const proof = await pow("report");
+    const r = await api("/api/report", { post_id: reportId, reason: $("reason").value, ...proof });
+    $("report").close();
+    note(r.http === 202 ? "ok" : "bad", r.message || "檢舉沒有送出，請再試一次");
+  } catch (_) { $("report").close(); note("bad", "檢舉沒有送出，請再試一次"); }
+  finally { stop(); b.disabled = false; b.textContent = "送出"; }
+};
+
+// ---------- footer ----------
+const copy = $("rulesBody").cloneNode(true);
+copy.removeAttribute("id");
+$("rulesCopy").append(copy);
+const torHost = local ? location.host : ONION;
+$("onion").textContent = "http://" + torHost;
+$("copy").onclick = () => navigator.clipboard && navigator.clipboard.writeText("http://" + torHost).then(() => { $("copy").textContent = "已複製"; });
+$("more").onclick = () => load(false);
+
+// ---------- start: connect while the rules are on screen ----------
+async function boot() {
+  const posts = load(true); // side by side with /api/meta: each is a stream on the same circuit
+  try {
+    const m = await api("/api/meta");
+    if (m.max_len) { maxLen = m.max_len; ta.maxLength = m.max_len; }
+    if (m.delay_hours !== undefined) delayHours = m.delay_hours;
+    const later = delayHours < 24 ? "大約 " + delayHours + " 小時後" : delayHours >= 48 ? Math.floor(delayHours / 24) + " 天後" : "";
+    if (later) document.querySelectorAll(".delay").forEach((d) => { d.textContent = later; });
+    if (m.accepting_posts === false) { ta.disabled = true; ta.placeholder = "目前暫停發文"; }
+  } catch (_) {}
+  grow();
+  await posts;
+}
+async function ready() {
+  counting = true;
+  stage("feed", 0, "正在載入貼文");
+  await boot();
+  stage("done", 1);
+  clearInterval(factTimer);
+  setTimeout(() => {
+    clearInterval(ticker);
+    $("load").hidden = true;
+    $("agreeBox").hidden = false;
+    $("agree").checked = !!store.get("agreed");
+    $("go").disabled = !$("agree").checked;
+  }, 450);
+}
+$("agree").onchange = () => { $("go").disabled = !$("agree").checked; };
+$("go").onclick = () => {
+  store.set("agreed", "1");
+  $("gate").hidden = true; $("board").hidden = false;
+  window.scrollTo(0, 0);
+};
+let tries = 0;
+async function connect() {
+  $("torRetry").hidden = true; $("load").classList.remove("err");
+  try {
+    await startTor();
+    return true;
+  } catch (e) {
+    console.warn("connect failed:", (e && e.message) || e);
+    if (++tries < 2) { $("torStatus").textContent = "連線中斷，正在重試"; return connect(); }
+    $("load").classList.add("err");
+    $("torStatus").textContent = "連線失敗，請檢查網路後重試";
+    $("torRetry").hidden = false;
+    return false;
+  }
+}
+$("torRetry").onclick = () => { tries = 0; connect().then((ok) => ok && ready()); };
+(async () => {
+  if (local || (window.VeilTransport && window.VeilTransport.fetch)) return ready();
+  if (await connect()) ready();
+})();
+})();
+</script>
+</body>
+</html>

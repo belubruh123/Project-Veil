@@ -1,0 +1,25 @@
+[Unit]
+Description=Veil: Tor (hidden services + SOCKS for the project)
+Wants=network-online.target
+After=network-online.target
+PartOf=veil.target
+RequiresMountsFor=@ROOT@
+ConditionPathExists=@ROOT@/tor/bundle/tor/tor
+
+[Service]
+User=@USER@
+WorkingDirectory=@ROOT@
+Environment=LD_LIBRARY_PATH=@ROOT@/tor/bundle/tor
+ExecStartPre=@ROOT@/scripts/tor.sh prepare
+ExecStart=@ROOT@/tor/bundle/tor/tor -f @ROOT@/tor/torrc --RunAsDaemon 0
+ExecReload=/bin/kill -HUP $MAINPID
+KillSignal=SIGINT
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=10
+# other services on this box come first
+CPUWeight=50
+MemoryMax=512M
+
+[Install]
+WantedBy=veil.target

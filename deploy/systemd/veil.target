@@ -1,0 +1,6 @@
+[Unit]
+Description=Veil anonymous board (tor + guard model + rules judge + server)
+Wants=veil-tor.service veil-guard.service veil-judge.service veil.service
+
+[Install]
+WantedBy=multi-user.target

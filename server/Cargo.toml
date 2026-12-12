@@ -1,0 +1,28 @@
+[package]
+name = "veil"
+version = "0.1.0"
+edition = "2021"
+description = "Anonymous, moderated posting board served as a Tor v3 onion service"
+publish = false
+
+[dependencies]
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "macros", "net", "time", "sync", "signal", "io-util"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+sha2 = "0.10"
+hmac = "0.12"
+getrandom = "0.2"
+base64 = "0.22"
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl", "unicode-script"] }
+unicode-normalization = "0.1"
+argon2 = "0.5"
+subtle = "2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "abort"

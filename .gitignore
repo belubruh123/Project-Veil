@@ -1,0 +1,17 @@
+# secrets & runtime state - never commit
+data/
+tor/hs/
+tor/data/
+tor/log/
+tor/torrc
+run/
+dist/
+# large / downloaded
+tor/bundle/
+tor/dl/
+build/
+models/
+.venv/
+__pycache__/
+# operator output: current entry and short links
+LINKS.md

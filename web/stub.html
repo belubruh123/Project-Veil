@@ -1,0 +1,147 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>veil</title></head>
+<body style="margin:0;background:#000;color:#777;font:15px/1.6 -apple-system,system-ui,sans-serif;letter-spacing:.04em;display:grid;place-items:center;height:100vh"><p id="s">連線中</p>
+<script>const VEIL = {"PK":"__PK__","R":__RELAYS__,"HOP":__HOP__,"HS":"__SELF__"};</script>
+<script>
+// Entry stub. Holds only: publisher pubkey, a few relays (and, in the itty variant, where its
+// plain copy lives). Everything else comes signed by the publisher, so app updates never change
+// the link.
+// 1) ask the relays for the publisher's kind:10063 server list, which also names the app's
+//    SHA-256, plus the kind:30078 fast-connect data (a copy opened by the itty variant gets
+//    both in its #fragment instead)
+// 2) verify event ids + BIP-340 signatures against the pinned pubkey
+// 3) fetch <server>/<app sha256>.html from the listed mirrors, verify the hash, render it
+// Hosts like itty.bitty.site run this page in a data: frame: an opaque origin, not a secure
+// context, so no crypto.subtle (the Tor client's TLS needs it) and no IndexedDB. There the stub
+// does 1) and 2) with a pure-JS SHA-256, then moves the whole tab to a hash-checked copy of the
+// plain stub (HS) on a host from the list's "web" tags (or the baked HOP hosts), passing the
+// verified event along.
+(async () => {
+const { PK, R, HOP, HS } = VEIL;
+const SUB = typeof crypto < "u" && crypto.subtle, SEC = SUB && window.origin !== "null";
+const say = (t) => { document.getElementById("s").textContent = t; };
+const P = 2n ** 256n - 2n ** 32n - 977n, N = 2n ** 256n - 0x14551231950b75fc4402da1732fc9bebfn;
+const md = (a) => ((a % P) + P) % P;
+const pw = (b, e) => { let r = 1n; b = md(b); for (; e; e >>= 1n) { if (e & 1n) r = r * b % P; b = b * b % P; } return r; };
+const Z = [0n, 1n, 0n];
+const dbl = ([X, Y, W]) => { if (!Y || !W) return Z; const A = X * X % P, B = Y * Y % P, C = B * B % P, D = md(2n * ((X + B) ** 2n - A - C)), E = 3n * A % P, X3 = md(E * E - 2n * D); return [X3, md(E * (D - X3) - 8n * C), 2n * Y * W % P]; };
+const add = (p, q) => { if (!p[2]) return q; if (!q[2]) return p; const [X1, Y1, Z1] = p, [X2, Y2, Z2] = q, a = Z1 * Z1 % P, b = Z2 * Z2 % P, U1 = X1 * b % P, U2 = X2 * a % P, S1 = Y1 * Z2 * b % P, S2 = Y2 * Z1 * a % P, h = md(U2 - U1), r = md(S2 - S1); if (!h) return r ? Z : dbl(p); const hh = h * h % P, hhh = h * hh % P, V = U1 * hh % P, X3 = md(r * r - hhh - 2n * V); return [X3, md(r * (V - X3) - S1 * hhh), Z1 * Z2 * h % P]; };
+const mul = (p, k) => { let r = Z; for (; k; k >>= 1n) { if (k & 1n) r = add(r, p); p = dbl(p); } return r; };
+const G = [0x79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798n, 0x483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8n, 1n];
+const hx = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+const bh = (h) => Uint8Array.from(h.match(/../g), (x) => parseInt(x, 16));
+// SHA-256 in plain JS for when crypto.subtle is missing
+const sha2 = (b) => {
+  b = new Uint8Array(b); const K = [], I = [], r = (x, n) => x >>> n | x << 32 - n;
+  for (let n = 2; K.length < 64; n++) if (![...Array(n).keys()].slice(2).some((d) => n % d == 0)) { I.push(n ** .5 * 2 ** 32 | 0); K.push(n ** (1 / 3) * 2 ** 32 | 0); }
+  let H = I.slice(0, 8); const l = b.length, L = l + 72 >> 6 << 6, m = new Uint8Array(L), v = new DataView(m.buffer), w = new Int32Array(64);
+  m.set(b); m[l] = 128; v.setUint32(L - 4, l * 8); v.setUint32(L - 8, l / 2 ** 29);
+  for (let o = 0; o < L; o += 64) {
+    for (let i = 0; i < 64; i++) w[i] = i < 16 ? v.getInt32(o + i * 4) : (r(w[i - 2], 17) ^ r(w[i - 2], 19) ^ w[i - 2] >>> 10) + w[i - 7] + (r(w[i - 15], 7) ^ r(w[i - 15], 18) ^ w[i - 15] >>> 3) + w[i - 16];
+    let [A, B, C, D, E, F, G, J] = H;
+    for (let i = 0; i < 64; i++) { const t = J + (r(E, 6) ^ r(E, 11) ^ r(E, 25)) + (E & F ^ ~E & G) + K[i] + w[i] | 0, u = (r(A, 2) ^ r(A, 13) ^ r(A, 22)) + (A & B ^ A & C ^ B & C) | 0; J = G; G = F; F = E; E = D + t | 0; D = C; C = B; B = A; A = t + u | 0; }
+    H = [A, B, C, D, E, F, G, J].map((x, i) => x + H[i] | 0);
+  }
+  const o = new DataView(new ArrayBuffer(32)); H.forEach((x, i) => o.setInt32(i * 4, x)); return new Uint8Array(o.buffer);
+};
+const sha = async (b) => SUB ? new Uint8Array(await crypto.subtle.digest("SHA-256", b)) : sha2(b);
+const ok_url = (u) => /^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost)[:/])/.test(u);
+// Try URLs one after another: the next starts only if the current one is slow to answer or
+// fails, and the rest are aborted once one passes `check`. Saves data on mobile and keeps a
+// returning visitor on the same host, where their browser already caches the Tor directory.
+function first(urls, check, gap) {
+  return new Promise((res, rej) => {
+    let n = 0, live = 0, done = false; const ac = [];
+    const next = () => {
+      if (done) return;
+      if (n >= urls.length) { if (!live) rej(0); return; }
+      const a = new AbortController(), u = urls[n++]; ac.push(a); live++;
+      let t = setTimeout(next, gap);
+      fetch(u, { signal: a.signal, referrerPolicy: "no-referrer", credentials: "omit" })
+        .then((r) => { clearTimeout(t); t = setTimeout(next, 15000); return check(r); })
+        .then((v) => { clearTimeout(t); if (!done) { done = true; ac.forEach((x) => x === a || x.abort()); res([u, v]); } },
+              () => { clearTimeout(t); live--; next(); });
+    };
+    next();
+  });
+}
+// open a hash-checked copy of the plain stub on one of `hosts` in the whole tab
+async function hop(hosts, frag) {
+  try {
+    const [u] = await first(hosts.filter(ok_url).map((s) => s.replace(/\/+$/, "") + "/" + HS + ".html"), async (r) => {
+      if (!r.ok || !/^text\/html/.test(r.headers.get("content-type") || "") || hx(await sha(await r.arrayBuffer())) !== HS) throw 0;
+    }, 2500);
+    const a = document.createElement("a"); a.href = u + frag; a.target = "_top"; a.textContent = "開啟 veil"; a.style.color = "#ccc";
+    document.body.replaceChildren(a);
+    try { top.location.href = u + frag; } catch (_) {}
+    return true;
+  } catch (_) { return false; }
+}
+const big = (h) => BigInt("0x" + h);
+async function schnorr(pk, msg, sig) {
+  const x = big(pk), r = big(sig.slice(0, 64)), s = big(sig.slice(64));
+  if (x >= P || r >= P || s >= N) return false;
+  const c = md(x ** 3n + 7n); let y = pw(c, (P + 1n) / 4n);
+  if (y * y % P !== c) return false;
+  if (y & 1n) y = P - y;
+  const t = await sha(new TextEncoder().encode("BIP0340/challenge"));
+  const e = big(hx(await sha(new Uint8Array([...t, ...t, ...bh(sig.slice(0, 64)), ...bh(pk), ...bh(msg)])))) % N;
+  const [X, Y, W] = add(mul(G, s), mul([x, y, 1n], N - e));
+  if (!W) return false;
+  const zi = pw(W, P - 2n), ax = X * zi * zi % P, ay = Y * zi * zi * zi % P;
+  return !(ay & 1n) && ax === r;
+}
+async function valid(ev) {
+  try {
+    if (ev.pubkey !== PK || (ev.kind !== 10063 && ev.kind !== 30078)) return false;
+    const id = hx(await sha(new TextEncoder().encode(JSON.stringify([0, ev.pubkey, ev.created_at, ev.kind, ev.tags, ev.content]))));
+    return id === ev.id && await schnorr(PK, id, ev.sig);
+  } catch (_) { return false; }
+}
+// --- race the relays (WebSocket is not subject to CORS) ---
+const race = () => new Promise((res) => {
+  const got = [], ws = []; let left = R.length, timer;
+  const fin = () => { clearTimeout(timer); ws.forEach((w) => { try { w.close(); } catch (_) {} }); res(got); };
+  const one = () => { if (--left <= 0) fin(); };
+  timer = setTimeout(fin, 15000); // only if no relay answers: through Tor a WebSocket alone can take 10 s
+  R.forEach((u) => {
+    let done = false; const end = () => { if (!done) { done = true; one(); } };
+    try {
+      const w = new WebSocket(u); ws.push(w);
+      w.onopen = () => w.send(JSON.stringify(["REQ", "v", { kinds: [10063], authors: [PK], limit: 1 }, { kinds: [30078], authors: [PK], "#d": ["veil-fast"], limit: 1 }]));
+      // relays send the small mirror list first and the ~29 kB shortcut a second or more later:
+      // with both kinds in, finish shortly; with one, give the other up to 4 s
+      w.onmessage = (m) => { try { const d = JSON.parse(m.data); if (d[0] === "EVENT") { got.push(d[2]); clearTimeout(timer); timer = setTimeout(fin, new Set(got.map((e) => e.kind)).size > 1 ? 400 : 4000); } else if (d[0] === "EOSE") end(); } catch (_) {} };
+      w.onerror = w.onclose = end;
+    } catch (_) { end(); }
+  });
+});
+async function pick(list, kind) {
+  const seen = {}, ok = [];
+  for (const e of list) if (e && e.kind === kind && !seen[e.id]) { seen[e.id] = 1; if (await valid(e)) ok.push(e); }
+  return ok.sort((a, b) => b.created_at - a.created_at)[0];
+}
+// the itty variant passes the verified events in the fragment: no second round of relays
+let evs = (() => { try { const e = JSON.parse(decodeURIComponent(location.hash.slice(1))); return Array.isArray(e) ? e : []; } catch (_) { return []; } })();
+let ev = await pick(evs, 10063);
+if (ev) try { history.replaceState(null, "", location.pathname + location.search); } catch (_) {}
+if (!ev) ev = await pick(evs = await race(), 10063);
+// no relay answered: the itty variant can still try the hosts it was built with
+if (!ev) return !SEC && HS && await hop(HOP, "") || say("找不到伺服器清單，請稍後再試");
+const tag = (k) => ev.tags.filter((t) => t[0] === k && ok_url(t[1])).map((t) => t[1].replace(/\/+$/, ""));
+const servers = tag("server"), H = (ev.tags.find((t) => t[0] === "app") || [])[1] || "";
+const fast = await pick(evs, 30078);  // signed fast-connect data for the app's Tor client, if published
+if (!SEC) return HS && await hop([...new Set([...tag("web"), ...HOP])], "#" + encodeURIComponent(JSON.stringify(fast ? [ev, fast] : [ev]))) || say("這個頁面無法在這裡開啟，請稍後再試");
+say("載入中");
+try {
+  const [, b] = await first(servers.map((s) => s + "/" + H + ".html"), async (r) => {
+    if (!r.ok) throw 0;
+    const b = await r.arrayBuffer();
+    if (hx(await sha(b)) !== H) throw 0; // content-addressed: reject anything else
+    return b;
+  }, 3000);
+  window.VEIL_MIRRORS = servers; // the app fetches its pinned WASM Tor client from the same signed list
+  window.VEIL_FAST = fast || null;
+  document.open(); document.write(new TextDecoder().decode(b)); document.close();
+} catch (_) { say("目前連不上伺服器，請稍後再試"); }
+})();
+</script></body></html>

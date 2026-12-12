@@ -1,0 +1,30 @@
+diff --git a/subtle-tls/src/stream.rs b/subtle-tls/src/stream.rs
+index 3035d5c..935222e 100644
+--- a/subtle-tls/src/stream.rs
++++ b/subtle-tls/src/stream.rs
+@@ -662,6 +662,11 @@ where
+             }
+         }
+ 
++        // veil: one record carries at most 16 KiB of plaintext (RFC 8446 5.1);
++        // tor-proto hands us its whole codec buffer (up to 128 KiB), and an
++        // oversized record makes the relay answer with record_overflow and hang up.
++        let buf = &buf[..buf.len().min(16384)];
++
+         // Encrypt the new data and write it
+         // Encrypt using the record layer
+         let encrypted = match self
+@@ -689,9 +694,11 @@ where
+             }
+             Poll::Ready(Err(e)) => Poll::Ready(Err(e)),
+             Poll::Pending => {
+-                // Buffer all for later
++                // veil: the record is already encrypted (sequence number used), so it is
++                // ours now: buffer it and report it written. Returning Pending here made
++                // the caller resend the same bytes, duplicating them on the wire.
+                 self.record_write_buffer = encrypted;
+-                Poll::Pending
++                Poll::Ready(Ok(buf.len()))
+             }
+         }
+     }

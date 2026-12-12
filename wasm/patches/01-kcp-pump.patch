@@ -1,0 +1,437 @@
+diff --git a/webtor/src/kcp_stream.rs b/webtor/src/kcp_stream.rs
+index 4473bd7..6163dbc 100644
+--- a/webtor/src/kcp_stream.rs
++++ b/webtor/src/kcp_stream.rs
+@@ -18,21 +18,30 @@ use std::pin::Pin;
+ use std::sync::{Arc, Mutex};
+ use std::task::{Context, Poll, Waker};
+ use std::time::Duration;
++#[allow(unused_imports)]
+ use tracing::{debug, trace};
+ 
+ /// Output buffer that collects data from KCP for sending
+ #[derive(Clone)]
+ struct OutputBuffer {
+     data: Arc<Mutex<Vec<u8>>>,
++    packets: Arc<Mutex<std::collections::VecDeque<Vec<u8>>>>,
+ }
+ 
+ impl OutputBuffer {
+     fn new() -> Self {
+         Self {
+             data: Arc::new(Mutex::new(Vec::new())),
++            packets: Arc::new(Mutex::new(std::collections::VecDeque::new())),
+         }
+     }
+ 
++    /// Packets written by KCP since the last call, boundaries preserved.
++    fn take_packets(&self) -> std::collections::VecDeque<Vec<u8>> {
++        self.data.lock().unwrap().clear();
++        std::mem::take(&mut *self.packets.lock().unwrap())
++    }
++
+     fn take(&self) -> Vec<u8> {
+         let mut data = self.data.lock().unwrap();
+         std::mem::take(&mut *data)
+@@ -47,6 +56,7 @@ impl OutputBuffer {
+ impl Write for OutputBuffer {
+     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+         self.data.lock().unwrap().extend_from_slice(buf);
++        self.packets.lock().unwrap().push_back(buf.to_vec());
+         Ok(buf.len())
+     }
+ 
+@@ -82,11 +92,11 @@ impl Default for KcpConfig {
+             // conn.SetNoDelay(0, 0, 0, 1) means:
+             // nodelay=0 (default), interval=0 (default 100ms), resend=0 (off), nc=1 (congestion off)
+             nodelay: false,
+-            interval: 100, // Default KCP interval
++            interval: 20, // veil: 20 ms tick (was 100)
+             resend: 0,     // No fast resend
+             nc: true,      // Disable congestion control (nc=1 in Go)
+-            snd_wnd: 128,
+-            rcv_wnd: 128,
++            snd_wnd: 1024, // veil: snowflake uses 65535; 128 throttled downloads
++            rcv_wnd: 1024,
+         }
+     }
+ }
+@@ -105,7 +115,21 @@ pub struct KcpStream<S> {
+     last_update: u32,
+     waker: Option<Waker>,
+     /// Pending output data that needs to be written to transport
++    #[allow(dead_code)]
+     pending_write: Vec<u8>,
++    /// veil: packets waiting for the transport (boundaries preserved)
++    out_queue: std::collections::VecDeque<Vec<u8>>,
++    /// veil: received bytes the caller had no room for
++    rbuf: Vec<u8>,
++    eof: bool,
++    timer: Arc<KcpTimer>,
++}
++
++/// veil: wakes the reader on KCP's own schedule (ACKs, retransmits, window
++/// probes) even when no packet arrives; without it both ends could wait forever.
++struct KcpTimer {
++    waker: futures::task::AtomicWaker,
++    armed: std::sync::atomic::AtomicBool,
+ }
+ 
+ impl<S> KcpStream<S> {
+@@ -128,6 +152,13 @@ impl<S> KcpStream<S> {
+             last_update: 0,
+             waker: None,
+             pending_write: Vec::new(),
++            out_queue: std::collections::VecDeque::new(),
++            rbuf: Vec::new(),
++            eof: false,
++            timer: Arc::new(KcpTimer {
++                waker: futures::task::AtomicWaker::new(),
++                armed: std::sync::atomic::AtomicBool::new(false),
++            }),
+         }
+     }
+ 
+@@ -258,215 +289,159 @@ impl<S: AsyncRead + AsyncWrite + Unpin> KcpStream<S> {
+     }
+ }
+ 
++fn kcp_err(e: kcp::Error) -> io::Error {
++    io::Error::new(io::ErrorKind::Other, format!("KCP error: {:?}", e))
++}
++
++impl<S: AsyncRead + AsyncWrite + Unpin> KcpStream<S> {
++    /// veil: move everything that can move without blocking:
++    /// transport -> KCP input, KCP timers + immediate ACKs, KCP output -> transport.
++    fn pump(&mut self, cx: &mut Context<'_>) -> io::Result<()> {
++        let mut got_input = false;
++        if !self.eof {
++            let mut temp = [0u8; 4096];
++            loop {
++                match Pin::new(&mut self.transport).poll_read(cx, &mut temp) {
++                    Poll::Ready(Ok(0)) => {
++                        self.eof = true;
++                        break;
++                    }
++                    Poll::Ready(Ok(n)) => {
++                        self.kcp.input(&temp[..n]).map_err(|e| {
++                            io::Error::new(io::ErrorKind::InvalidData, format!("KCP input error: {:?}", e))
++                        })?;
++                        got_input = true;
++                    }
++                    Poll::Ready(Err(e)) => return Err(e),
++                    Poll::Pending => break,
++                }
++            }
++        }
++        let now = self.current_ms();
++        self.kcp.update(now).map_err(kcp_err)?;
++        if got_input || self.kcp.wait_snd() > 0 {
++            // ACK what we just got and push queued data now, not at the next tick
++            self.kcp.flush().map_err(kcp_err)?;
++        }
++        let packets = self.output.take_packets();
++        self.out_queue.extend(packets);
++        while let Some(pkt) = self.out_queue.front() {
++            match Pin::new(&mut self.transport).poll_write(cx, pkt) {
++                Poll::Ready(Ok(_)) => {
++                    self.out_queue.pop_front();
++                }
++                Poll::Ready(Err(e)) => return Err(e),
++                Poll::Pending => break,
++            }
++        }
++        let _ = Pin::new(&mut self.transport).poll_flush(cx);
++        Ok(())
++    }
++
++    /// veil: make sure we get polled again when KCP next needs attention.
++    fn arm_timer(&self, cx: &mut Context<'_>) {
++        use std::sync::atomic::Ordering;
++        self.timer.waker.register(cx.waker());
++        if self.timer.armed.swap(true, Ordering::AcqRel) {
++            return;
++        }
++        let delay = self.kcp.check(self.current_ms()).clamp(5, 100) as u64;
++        let timer = self.timer.clone();
++        let fire = async move {
++            #[cfg(target_arch = "wasm32")]
++            gloo_timers::future::sleep(Duration::from_millis(delay)).await;
++            #[cfg(not(target_arch = "wasm32"))]
++            tokio::time::sleep(Duration::from_millis(delay)).await;
++            timer.armed.store(false, Ordering::Release);
++            timer.waker.wake();
++        };
++        #[cfg(target_arch = "wasm32")]
++        wasm_bindgen_futures::spawn_local(fire);
++        #[cfg(not(target_arch = "wasm32"))]
++        tokio::spawn(fire);
++    }
++}
++
+ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for KcpStream<S> {
+     fn poll_read(
+         mut self: Pin<&mut Self>,
+         cx: &mut Context<'_>,
+         buf: &mut [u8],
+     ) -> Poll<io::Result<usize>> {
+-        // Save waker for later
+         self.waker = Some(cx.waker().clone());
+-
+-        // Try to receive from KCP first
+-        match self.kcp.recv(buf) {
+-            Ok(n) => {
+-                debug!("KCP read: received {} bytes from KCP queue", n);
+-                return Poll::Ready(Ok(n));
+-            }
+-            Err(kcp::Error::RecvQueueEmpty) => {}
+-            Err(e) => {
+-                return Poll::Ready(Err(io::Error::new(
+-                    io::ErrorKind::Other,
+-                    format!("KCP recv error: {:?}", e),
+-                )))
+-            }
++        if !self.rbuf.is_empty() {
++            let n = buf.len().min(self.rbuf.len());
++            buf[..n].copy_from_slice(&self.rbuf[..n]);
++            self.rbuf.drain(..n);
++            return Poll::Ready(Ok(n));
+         }
+-
+-        // Need more data from transport
+-        let mut temp = [0u8; 4096];
+-        match Pin::new(&mut self.transport).poll_read(cx, &mut temp) {
+-            Poll::Ready(Ok(0)) => {
+-                debug!("KCP read: transport EOF");
+-                Poll::Ready(Ok(0))
+-            }
+-            Poll::Ready(Ok(n)) => {
+-                debug!("KCP read: got {} bytes from transport, feeding to KCP", n);
+-                // Feed to KCP
+-                if let Err(e) = self.kcp.input(&temp[..n]) {
+-                    debug!("KCP read: input error: {:?}", e);
+-                    return Poll::Ready(Err(io::Error::new(
+-                        io::ErrorKind::InvalidData,
+-                        format!("KCP input error: {:?}", e),
+-                    )));
+-                }
+-
+-                // Update KCP
+-                let current = self.current_ms();
+-                if let Err(e) = self.kcp.update(current) {
+-                    return Poll::Ready(Err(io::Error::new(
+-                        io::ErrorKind::Other,
+-                        format!("KCP update error: {:?}", e),
+-                    )));
+-                }
+-
+-                // Write any output that update generated (ACKs, etc.)
+-                // We need to send ACKs immediately or the sender will retransmit
+-                let output_data = self.output.take();
+-                if !output_data.is_empty() {
+-                    debug!(
+-                        "KCP read: sending {} bytes of KCP output (ACKs)",
+-                        output_data.len()
+-                    );
+-                    // Try to write ACKs immediately
+-                    if let Poll::Ready(Err(e)) =
+-                        Pin::new(&mut self.transport).poll_write(cx, &output_data)
+-                    {
+-                        return Poll::Ready(Err(e));
+-                    }
+-                    // Also try to flush
+-                    let _ = Pin::new(&mut self.transport).poll_flush(cx);
+-                }
+-
+-                // Try recv again
+-                match self.kcp.recv(buf) {
+-                    Ok(n) => {
+-                        debug!("KCP read: received {} bytes after input", n);
+-                        Poll::Ready(Ok(n))
+-                    }
+-                    Err(kcp::Error::RecvQueueEmpty) => {
+-                        debug!("KCP read: recv queue still empty, pending");
+-                        cx.waker().wake_by_ref();
+-                        Poll::Pending
+-                    }
+-                    Err(e) => Poll::Ready(Err(io::Error::new(
+-                        io::ErrorKind::Other,
+-                        format!("KCP recv error: {:?}", e),
+-                    ))),
++        if let Err(e) = self.pump(cx) {
++            return Poll::Ready(Err(e));
++        }
++        let mut big = [0u8; 16 * 1024];
++        let r = match self.kcp.recv(buf) {
++            Err(kcp::Error::UserBufTooSmall) => self.kcp.recv(&mut big).map(|n| {
++                let k = buf.len().min(n);
++                buf[..k].copy_from_slice(&big[..k]);
++                self.rbuf.extend_from_slice(&big[k..n]);
++                k
++            }),
++            other => other,
++        };
++        match r {
++            Ok(n) => {
++                // reading freed receive window: tell the peer soon
++                if let Err(e) = self.pump(cx) {
++                    return Poll::Ready(Err(e));
+                 }
++                Poll::Ready(Ok(n))
+             }
+-            Poll::Ready(Err(e)) => {
+-                debug!("KCP read: transport error: {}", e);
+-                Poll::Ready(Err(e))
++            Err(kcp::Error::RecvQueueEmpty) => {
++                if self.eof {
++                    return Poll::Ready(Ok(0));
++                }
++                self.arm_timer(cx);
++                Poll::Pending
+             }
+-            Poll::Pending => Poll::Pending,
++            Err(e) => Poll::Ready(Err(kcp_err(e))),
+         }
+     }
+ }
+ 
+-impl<S: AsyncWrite + Unpin> AsyncWrite for KcpStream<S> {
++impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for KcpStream<S> {
+     fn poll_write(
+         mut self: Pin<&mut Self>,
+         cx: &mut Context<'_>,
+         buf: &[u8],
+     ) -> Poll<io::Result<usize>> {
+-        debug!("KCP write: sending {} bytes", buf.len());
+-
+-        // Queue data in KCP
+-        match self.kcp.send(buf) {
+-            Ok(n) => {
+-                debug!("KCP write: queued {} bytes in KCP", n);
+-
+-                // Update KCP state first (required before flush)
+-                let current = self.current_ms();
+-                if let Err(e) = self.kcp.update(current) {
+-                    return Poll::Ready(Err(io::Error::new(
+-                        io::ErrorKind::Other,
+-                        format!("KCP update error: {:?}", e),
+-                    )));
+-                }
+-
+-                // Force flush to produce output immediately
+-                if let Err(e) = self.kcp.flush() {
+-                    return Poll::Ready(Err(io::Error::new(
+-                        io::ErrorKind::Other,
+-                        format!("KCP flush error: {:?}", e),
+-                    )));
+-                }
+-
+-                // Flush output
+-                let output_data = self.output.take();
+-                if !output_data.is_empty() {
+-                    debug!(
+-                        "KCP write: flushing {} bytes to transport",
+-                        output_data.len()
+-                    );
+-                    match Pin::new(&mut self.transport).poll_write(cx, &output_data) {
+-                        Poll::Ready(Ok(written)) => {
+-                            debug!("KCP write: wrote {} bytes to transport", written);
+-                            Poll::Ready(Ok(n))
+-                        }
+-                        Poll::Ready(Err(e)) => {
+-                            debug!("KCP write: transport error: {}", e);
+-                            Poll::Ready(Err(e))
+-                        }
+-                        Poll::Pending => {
+-                            debug!("KCP write: transport pending");
+-                            Poll::Pending
+-                        }
+-                    }
+-                } else {
+-                    debug!("KCP write: no output to flush");
+-                    Poll::Ready(Ok(n))
+-                }
+-            }
+-            Err(e) => Poll::Ready(Err(io::Error::new(
+-                io::ErrorKind::Other,
+-                format!("KCP send error: {:?}", e),
+-            ))),
++        let n = match self.kcp.send(buf) {
++            Ok(n) => n,
++            Err(e) => return Poll::Ready(Err(kcp_err(e))),
++        };
++        if let Err(e) = self.pump(cx) {
++            return Poll::Ready(Err(e));
+         }
++        self.arm_timer(cx);
++        Poll::Ready(Ok(n))
+     }
+ 
+     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+-        // First, write any pending data (ACKs from poll_read)
+-        if !self.pending_write.is_empty() {
+-            let data = std::mem::take(&mut self.pending_write);
+-            debug!("KCP flush: writing {} bytes of pending data", data.len());
+-            match Pin::new(&mut self.transport).poll_write(cx, &data) {
+-                Poll::Ready(Ok(n)) if n == data.len() => {}
+-                Poll::Ready(Ok(n)) => {
+-                    // Partial write - save remaining
+-                    self.pending_write = data[n..].to_vec();
+-                    return Poll::Pending;
+-                }
+-                Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+-                Poll::Pending => {
+-                    self.pending_write = data;
+-                    return Poll::Pending;
+-                }
+-            }
+-        }
+-
+-        // Flush KCP output
+-        let _current = self.current_ms();
+-        if let Err(e) = self.kcp.flush() {
+-            return Poll::Ready(Err(io::Error::new(
+-                io::ErrorKind::Other,
+-                format!("KCP flush error: {:?}", e),
+-            )));
++        if let Err(e) = self.pump(cx) {
++            return Poll::Ready(Err(e));
+         }
+-
+-        // Flush output buffer from KCP flush
+-        let output_data = self.output.take();
+-        if !output_data.is_empty() {
+-            debug!("KCP flush: writing {} bytes from KCP", output_data.len());
+-            match Pin::new(&mut self.transport).poll_write(cx, &output_data) {
+-                Poll::Ready(Ok(_)) => {}
+-                Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+-                Poll::Pending => return Poll::Pending,
+-            }
++        if !self.out_queue.is_empty() {
++            self.arm_timer(cx);
++            return Poll::Pending;
+         }
+-
+         Pin::new(&mut self.transport).poll_flush(cx)
+     }
+ 
+     fn poll_close(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+-        // Flush before closing
+         match self.as_mut().poll_flush(cx) {
+             Poll::Ready(Ok(())) => {}
+             Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+             Poll::Pending => return Poll::Pending,
+         }
+-
+         Pin::new(&mut self.transport).poll_close(cx)
+     }
+ }
+@@ -480,7 +455,7 @@ mod tests {
+         let config = KcpConfig::default();
+         // Match Snowflake Go settings: nodelay=false, interval=100, nc=true
+         assert!(!config.nodelay);
+-        assert_eq!(config.interval, 100);
++        assert_eq!(config.interval, 20);
+         assert!(config.nc);
+     }
+ 

@@ -1,0 +1,23 @@
+[Unit]
+Description=Veil: rules judge (Qwen3-4B Q4_K_M on llama.cpp, loopback only)
+After=network.target
+PartOf=veil.target
+RequiresMountsFor=@ROOT@
+ConditionPathExists=@ROOT@/models/qwen3-4b-q4_k_m.gguf
+
+[Service]
+User=@USER@
+WorkingDirectory=@ROOT@
+# loopback only, 1 slot, no /slots endpoint, unload after 15 idle minutes,
+# 4096-token context (rules prompt + a 2000-character post) + 8-bit KV cache: about 3 GB, mostly the mapped model file
+ExecStart=@ROOT@/build/llama.cpp/out/bin/llama-server -m @ROOT@/models/qwen3-4b-q4_k_m.gguf --host 127.0.0.1 --port 8713 -t @THREADS@ -tb @THREADS@ -c 4096 -fa on -ctk q8_0 -ctv q8_0 -np 1 --no-slots --no-webui --sleep-idle-seconds 900 -lv 1
+StandardOutput=append:@ROOT@/run/judge.log
+StandardError=inherit
+Nice=10
+CPUWeight=20
+MemoryMax=3600M
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=veil.target

@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>…</title><body style="background:#000"><script>
+// Generic fragment loader: the page itself holds nothing. Everything after "#"
+// is a raw-deflate + base64url compressed HTML document that never reaches
+// the server (browsers do not send URL fragments in HTTP requests).
+(async()=>{try{const h=location.hash.slice(1).replace(/-/g,"+").replace(/_/g,"/");const b=Uint8Array.from(atob(h),c=>c.charCodeAt(0));
+const t=await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).text();
+document.open();document.write(t);document.close()}catch(e){document.body.style.color="#666";document.body.textContent="Invalid or incomplete link."}})();
+</script>
